@@ -1,4 +1,4 @@
-# LOGECI / GEMI — ASP.NET Core MVC (modulaire, SQLite, hors ligne)
+﻿# LOGECI / GEMI — ASP.NET Core MVC (modulaire, SQLite, hors ligne)
 
 Réécriture de l'application GEMI (Next.js + SQLite, `gestion_equip_info`) en **ASP.NET Core MVC .NET 10**
 sur la **même base SQLite `gemi.db`** que la version Next.js, selon l'architecture modulaire de `architecture_net_mvc_modulaire.txt`.
@@ -19,6 +19,7 @@ src/
     <Module>.Web/               RCL : Areas/<Module>/Controllers + Views, composants Blazor
 tests/Identite.Tests            Compatibilité scrypt avec les mots de passe de l'ancienne base
 tests/Organisation.Tests        Relecture du modèle Excel des structures, exports
+tests/GEMI.IntegrationTests     Tests d'intégration : tous les modules sur une base SQLite jetable (voir « Tests »)
 tools/css/build-css.mjs         Compilation Tailwind → wwwroot/css/site.css (poste de développement)
 deploy/                         restore-offline.ps1, publish.ps1, web.config, LISEZMOI-deploiement.md
 ```
@@ -68,6 +69,21 @@ dotnet run --project src\GEMI.Web -- --import-sqlite "C:\chemin\gemi.db" --repla
 ```
 
 Toutes les tables sont copiées avec leurs identifiants ; les mots de passe restent valables (scrypt compatible Node.js).
+
+## Tests
+
+```powershell
+dotnet test GEMI.sln
+```
+
+`tests/GEMI.IntegrationTests` démarre les mêmes modules que l'application (`ModuleCatalog`) sur une base **jetable**
+créée dans le dossier temporaire, jamais sur `data\gemi.db` :
+
+- `GemiTestHost.StartAsync()` : base vide au schéma de la version Next.js (`Fixtures/schema_next.sql`, structure seule)
+  puis données de départ des modules, comme au démarrage ;
+- `GemiTestHost.StartAsync(TestDatabase.CopyOf(chemin))` : copie d'une base existante ;
+- `host.As(Roles.Storekeeper)` : Dispatcher au nom d'un rôle (mêmes transactions et contrôles de droits que l'interface) ;
+- `host.QueryAsync` / `host.ScalarAsync` : lecture SQL directe pour vérifier le résultat.
 
 ## CSS
 

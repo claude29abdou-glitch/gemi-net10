@@ -1,0 +1,597 @@
+{
+ "organization_profile": [
+  {
+   "id": "default-org-id",
+   "singleton_key": 1,
+   "institution_name": "المدرسة العليا الحربية",
+   "institution_name_fr": "École supérieure de guerre",
+   "institution_name_ar": "المدرسة العليا الحربية",
+   "institution_acronym_fr": "E.S.G",
+   "unit_name": "قيادة المدرسة",
+   "unit_name_fr": "Commandement de l'école",
+   "unit_name_ar": "قيادة المدرسة",
+   "managing_service": "مركز الإعلام الآلي",
+   "managing_service_fr": "Centre informatique",
+   "managing_service_ar": "مركز الإعلام الآلي",
+   "language_code": "fr"
+  }
+ ],
+ "users": [
+  {
+   "id": "admin-user-id",
+   "username": "admin",
+   "display_name": "مسؤول المنظومة",
+   "password_hash": "",
+   "must_change_password": 1,
+   "role": "ADMIN",
+   "is_active": 1,
+   "last_login_at": null
+  }
+ ],
+ "organizational_units": [
+  {
+   "id": "unit-ci-01",
+   "code": "C.I",
+   "name": "مركز الإعلام الآلي",
+   "is_accounting_entity": 1,
+   "parent_id": "unit-sub-01",
+   "is_active": 1,
+   "name_fr": "Centre informatique",
+   "name_ar": "مركز الإعلام الآلي",
+   "responsible_person_id": null,
+   "observations": null,
+   "archived_at": null
+  },
+  {
+   "id": "unit-cmd-esg",
+   "code": "CMD-ESG",
+   "name": "قيادة المدرسة",
+   "is_accounting_entity": 0,
+   "parent_id": "unit-root-01",
+   "is_active": 1,
+   "name_fr": "Commandement de l'école",
+   "name_ar": "قيادة المدرسة",
+   "responsible_person_id": null,
+   "observations": null,
+   "archived_at": null
+  },
+  {
+   "id": "unit-external-dcnsi",
+   "code": "DCNSI",
+   "name": "مديرية الرقمنة وأنظمة المعلومات",
+   "is_accounting_entity": 1,
+   "parent_id": null,
+   "is_active": 1,
+   "name_fr": "Direction de la numérisation et des systèmes d'information",
+   "name_ar": "مديرية الرقمنة وأنظمة المعلومات",
+   "responsible_person_id": null,
+   "observations": null,
+   "archived_at": null
+  },
+  {
+   "id": "unit-root-01",
+   "code": "ESG",
+   "name": "المدرسة العليا الحربية",
+   "is_accounting_entity": 0,
+   "parent_id": null,
+   "is_active": 1,
+   "name_fr": "École supérieure de guerre",
+   "name_ar": "المدرسة العليا الحربية",
+   "responsible_person_id": null,
+   "observations": null,
+   "archived_at": null
+  },
+  {
+   "id": "unit-sub-01",
+   "code": "DID",
+   "name": "قسم البحث والتوثيق",
+   "is_accounting_entity": 0,
+   "parent_id": "unit-cmd-esg",
+   "is_active": 1,
+   "name_fr": "Division recherche et documentation",
+   "name_ar": "قسم البحث والتوثيق",
+   "responsible_person_id": null,
+   "observations": null,
+   "archived_at": null
+  }
+ ],
+ "warehouses": [
+  {
+   "id": "wh-cons-02",
+   "code": "MAG-02",
+   "name": "المخزن 2",
+   "name_ar": "المخزن 2",
+   "name_fr": "Magasin 2",
+   "organizational_unit_id": "unit-ci-01",
+   "is_active": 1
+  },
+  {
+   "id": "wh-main-01",
+   "code": "MAG-MAIN",
+   "name": "المخزن الرئيسي",
+   "name_ar": "المخزن الرئيسي",
+   "name_fr": "Magasin Principal",
+   "organizational_unit_id": "unit-ci-01",
+   "is_active": 1
+  }
+ ],
+ "storage_locations": [
+  {
+   "id": "loc-02",
+   "code": "MAG-02",
+   "name": "المخزن 2",
+   "name_ar": "المخزن 2",
+   "name_fr": "Magasin 2",
+   "warehouse_id": "wh-cons-02",
+   "is_active": 1
+  },
+  {
+   "id": "loc-main",
+   "code": "MAG-MAIN",
+   "name": "المخزن الرئيسي",
+   "name_ar": "المخزن الرئيسي",
+   "name_fr": "Magasin Principal",
+   "warehouse_id": "wh-main-01",
+   "is_active": 1
+  }
+ ],
+ "ranks": [
+  {
+   "id": "rnk-01",
+   "code": "GEN_CA",
+   "label_ar": "فريق",
+   "label_fr": "Général de Corps d'Armée",
+   "category": "OFFICER",
+   "sort_order": 1,
+   "is_active": 1
+  },
+  {
+   "id": "rnk-02",
+   "code": "GEN_MAJ",
+   "label_ar": "لواء",
+   "label_fr": "Général-Major",
+   "category": "OFFICER",
+   "sort_order": 2,
+   "is_active": 1
+  },
+  {
+   "id": "rnk-03",
+   "code": "GEN_BRIG",
+   "label_ar": "عميد",
+   "label_fr": "Général",
+   "category": "OFFICER",
+   "sort_order": 3,
+   "is_active": 1
+  },
+  {
+   "id": "rnk-04",
+   "code": "COL",
+   "label_ar": "عقيد",
+   "label_fr": "Colonel",
+   "category": "OFFICER",
+   "sort_order": 4,
+   "is_active": 1
+  },
+  {
+   "id": "rnk-05",
+   "code": "LT_COL",
+   "label_ar": "مقدم",
+   "label_fr": "Lieutenant-Colonel",
+   "category": "OFFICER",
+   "sort_order": 5,
+   "is_active": 1
+  },
+  {
+   "id": "rnk-06",
+   "code": "CDT",
+   "label_ar": "رائد",
+   "label_fr": "Commandant",
+   "category": "OFFICER",
+   "sort_order": 6,
+   "is_active": 1
+  },
+  {
+   "id": "rnk-07",
+   "code": "CPT",
+   "label_ar": "نقيب",
+   "label_fr": "Capitaine",
+   "category": "OFFICER",
+   "sort_order": 7,
+   "is_active": 1
+  },
+  {
+   "id": "rnk-08",
+   "code": "LTN",
+   "label_ar": "ملازم أول",
+   "label_fr": "Lieutenant",
+   "category": "OFFICER",
+   "sort_order": 8,
+   "is_active": 1
+  },
+  {
+   "id": "rnk-09",
+   "code": "S_LTN",
+   "label_ar": "ملازم",
+   "label_fr": "Sous-Lieutenant",
+   "category": "OFFICER",
+   "sort_order": 9,
+   "is_active": 1
+  },
+  {
+   "id": "rnk-10",
+   "code": "ADJ_CHEF",
+   "label_ar": "مساعد أول",
+   "label_fr": "Adjudant-Chef",
+   "category": "NCO",
+   "sort_order": 10,
+   "is_active": 1
+  },
+  {
+   "id": "rnk-11",
+   "code": "ADJ",
+   "label_ar": "مساعد",
+   "label_fr": "Adjudant",
+   "category": "NCO",
+   "sort_order": 11,
+   "is_active": 1
+  },
+  {
+   "id": "rnk-12",
+   "code": "SGT_CHEF",
+   "label_ar": "رقيب أول",
+   "label_fr": "Sergent-Chef",
+   "category": "NCO",
+   "sort_order": 12,
+   "is_active": 1
+  },
+  {
+   "id": "rnk-13",
+   "code": "SGT",
+   "label_ar": "رقيب",
+   "label_fr": "Sergent",
+   "category": "NCO",
+   "sort_order": 13,
+   "is_active": 1
+  },
+  {
+   "id": "rnk-14",
+   "code": "CPL_CHEF",
+   "label_ar": "عريف أول",
+   "label_fr": "Caporal-Chef",
+   "category": "ENLISTED",
+   "sort_order": 14,
+   "is_active": 1
+  },
+  {
+   "id": "rnk-15",
+   "code": "CPL",
+   "label_ar": "عريف",
+   "label_fr": "Caporal",
+   "category": "ENLISTED",
+   "sort_order": 15,
+   "is_active": 1
+  },
+  {
+   "id": "rnk-16",
+   "code": "DJOUNDI",
+   "label_ar": "جندي",
+   "label_fr": "Djoundi",
+   "category": "ENLISTED",
+   "sort_order": 16,
+   "is_active": 1
+  },
+  {
+   "id": "rnk-17",
+   "code": "PCA",
+   "label_ar": "مستخدم مدني شبيه",
+   "label_fr": "Personnel Civil Assimilé",
+   "category": "CIVILIAN",
+   "sort_order": 17,
+   "is_active": 1
+  }
+ ],
+ "settings": [
+  {
+   "key": "c11_auto_approve",
+   "value": "false",
+   "description": "الموافقة التلقائية على سندات C11"
+  },
+  {
+   "key": "c12_auto_approve",
+   "value": "false",
+   "description": "الموافقة التلقائية على سندات C12"
+  },
+  {
+   "key": "c7_auto_approve",
+   "value": "false",
+   "description": "الموافقة التلقائية على سندات C7"
+  },
+  {
+   "key": "inventory_prefix",
+   "value": "INV-",
+   "description": "البادئة التلقائية لأرقام الجرد"
+  },
+  {
+   "key": "require_dual_signature",
+   "value": "true",
+   "description": "فرض توقيع المحاسب المسلّم والمستلم لسندات C11"
+  }
+ ],
+ "equipment_categories": [
+  {
+   "id": "cat-eq-access",
+   "code": "ACCESS-CONTROL",
+   "name": "التحكم بالدخول ومنظومات المراقبة بالفيديو",
+   "name_ar": "التحكم بالدخول ومنظومات المراقبة بالفيديو",
+   "name_fr": "Contrôle d’Accès & Vidéosurveillance",
+   "family_key": "power_security",
+   "family_ar": "الطاقة، المنظمات الكهربائية والأمن المادي",
+   "family_fr": "Énergie, Onduleurs & Sécurité Physique",
+   "family_icon": "⚡",
+   "requires_inventory_number": 1,
+   "requires_serial_number": 1,
+   "metadata_schema": "[{\"key\":\"authentication_methods\",\"label_ar\":\"طرق المصادقة\",\"label_fr\":\"Méthodes (Empreinte / Facial / Carte RFID)\",\"type\":\"text\",\"unit\":\"\"},{\"key\":\"user_capacity\",\"label_ar\":\"سعة المستخدمين المسجلين\",\"label_fr\":\"Capacité d’utilisateurs\",\"type\":\"number\",\"unit\":\"\"},{\"key\":\"log_capacity\",\"label_ar\":\"سعة سجل الحركات\",\"label_fr\":\"Capacité du journal d’événements\",\"type\":\"number\",\"unit\":\"\"},{\"key\":\"connectivity\",\"label_ar\":\"واجهة الاتصال بالشبكة\",\"label_fr\":\"Connectivité (TCP/IP / Wi-Fi / RS485)\",\"type\":\"text\",\"unit\":\"\"}]",
+   "is_active": 1
+  },
+  {
+   "id": "cat-eq-bay",
+   "code": "BAY-RACK",
+   "name": "خزائن ورفوف شبكية ومحولات KVM",
+   "name_ar": "خزائن ورفوف شبكية ومحولات KVM",
+   "name_fr": "Baies, Racks & Consoles KVM",
+   "family_key": "servers_infra",
+   "family_ar": "الخوادم والبنية التحتية للمركز",
+   "family_fr": "Serveurs & Infrastructures Datacenter",
+   "family_icon": "🗄️",
+   "requires_inventory_number": 1,
+   "requires_serial_number": 1,
+   "metadata_schema": "[{\"key\":\"rack_units\",\"label_ar\":\"الارتفاع بالوحدات\",\"label_fr\":\"Hauteur en unités\",\"type\":\"number\",\"unit\":\"U\"},{\"key\":\"dimensions\",\"label_ar\":\"الأبعاد (عرض × عمق)\",\"label_fr\":\"Dimensions L×P\",\"type\":\"text\",\"unit\":\"\"},{\"key\":\"door_type\",\"label_ar\":\"نوع الباب\",\"label_fr\":\"Type de porte avant/arrière\",\"type\":\"text\",\"unit\":\"\"},{\"key\":\"pdu_installed\",\"label_ar\":\"وحدات PDU المدمجة\",\"label_fr\":\"PDU installés\",\"type\":\"number\",\"unit\":\"\"},{\"key\":\"cooling_fans\",\"label_ar\":\"مراوح التهوية\",\"label_fr\":\"Ventilateurs intégrés\",\"type\":\"number\",\"unit\":\"\"}]",
+   "is_active": 1
+  },
+  {
+   "id": "cat-eq-components",
+   "code": "COMPONENTS",
+   "name": "مكوّنات داخلية وقطع غيار",
+   "name_ar": "مكوّنات داخلية وقطع غيار",
+   "name_fr": "Composants Internes & Pièces Détachées",
+   "family_key": "components_peripherals",
+   "family_ar": "المكونات الداخلية، قطع الغيار والطوارف",
+   "family_fr": "Composants Internes & Périphériques",
+   "family_icon": "🧩",
+   "requires_inventory_number": 1,
+   "requires_serial_number": 1,
+   "metadata_schema": "[{\"key\":\"component_type\",\"label_ar\":\"نوع المكون الداخلي\",\"label_fr\":\"Type de composant\",\"type\":\"text\",\"unit\":\"\"},{\"key\":\"socket_type\",\"label_ar\":\"نوع المقبس أو الشريحة\",\"label_fr\":\"Socket / Chipset\",\"type\":\"text\",\"unit\":\"\"},{\"key\":\"form_factor\",\"label_ar\":\"المعيار الهندسي\",\"label_fr\":\"Format (ATX / Micro-ATX)\",\"type\":\"text\",\"unit\":\"\"},{\"key\":\"compatibility\",\"label_ar\":\"الأجهزة المتوافقة\",\"label_fr\":\"Compatibilité\",\"type\":\"text\",\"unit\":\"\"}]",
+   "is_active": 1
+  },
+  {
+   "id": "cat-eq-displays",
+   "code": "DISPLAYS",
+   "name": "شاشات وأجهزة عرض وتجهيزات سمعية بصرية",
+   "name_ar": "شاشات وأجهزة عرض وتجهيزات سمعية بصرية",
+   "name_fr": "Écrans, Projecteurs & Audiovisuel",
+   "family_key": "display_av",
+   "family_ar": "العرض المرئي، السمعي وقاعات الاجتماعات",
+   "family_fr": "Affichage, Vidéo & Visioconférence",
+   "family_icon": "🖥️",
+   "requires_inventory_number": 1,
+   "requires_serial_number": 1,
+   "metadata_schema": "[{\"key\":\"display_type\",\"label_ar\":\"نوع العرض\",\"label_fr\":\"Type d’affichage\",\"type\":\"text\",\"unit\":\"\"},{\"key\":\"screen_size_inch\",\"label_ar\":\"قياس الشاشة\",\"label_fr\":\"Taille de l’écran\",\"type\":\"number\",\"unit\":\"″\"},{\"key\":\"resolution\",\"label_ar\":\"الدقة\",\"label_fr\":\"Résolution\",\"type\":\"text\",\"unit\":\"\"},{\"key\":\"panel_type\",\"label_ar\":\"نوع اللوحة\",\"label_fr\":\"Type de dalle\",\"type\":\"text\",\"unit\":\"\"},{\"key\":\"connectivity\",\"label_ar\":\"المنافذ\",\"label_fr\":\"Connectique\",\"type\":\"text\",\"unit\":\"\"},{\"key\":\"brightness_nits\",\"label_ar\":\"شدة الإضاءة\",\"label_fr\":\"Luminosité\",\"type\":\"number\",\"unit\":\"nits\"}]",
+   "is_active": 1
+  },
+  {
+   "id": "cat-eq-network",
+   "code": "NETWORK",
+   "name": "عتاد الشبكات والأمن السيبراني",
+   "name_ar": "عتاد الشبكات والأمن السيبراني",
+   "name_fr": "Équipements Réseau & Sécurité",
+   "family_key": "network_cyber",
+   "family_ar": "عتاد الشبكات والأمن السيبراني",
+   "family_fr": "Réseaux & Sécurité Informatique",
+   "family_icon": "🌐",
+   "requires_inventory_number": 1,
+   "requires_serial_number": 1,
+   "metadata_schema": "[{\"key\":\"device_type\",\"label_ar\":\"نوع الجهاز\",\"label_fr\":\"Type d’équipement\",\"type\":\"text\",\"unit\":\"\"},{\"key\":\"port_count\",\"label_ar\":\"عدد المنافذ\",\"label_fr\":\"Nombre de ports\",\"type\":\"number\",\"unit\":\"\"},{\"key\":\"port_speed\",\"label_ar\":\"سرعة المنافذ\",\"label_fr\":\"Vitesse des ports\",\"type\":\"text\",\"unit\":\"\"},{\"key\":\"poe_support\",\"label_ar\":\"دعم PoE\",\"label_fr\":\"Support PoE\",\"type\":\"text\",\"unit\":\"\"},{\"key\":\"management_type\",\"label_ar\":\"نمط الإدارة\",\"label_fr\":\"Type de gestion\",\"type\":\"text\",\"unit\":\"\"}]",
+   "is_active": 1
+  },
+  {
+   "id": "cat-eq-pcdesk",
+   "code": "PC-DESK",
+   "name": "أجهزة كمبيوتر مكتبية ومحطات عمل",
+   "name_ar": "أجهزة كمبيوتر مكتبية ومحطات عمل",
+   "name_fr": "Ordinateurs de Bureau & Stations de Travail",
+   "family_key": "workstations_pc",
+   "family_ar": "الحواسيب ومحطات العمل",
+   "family_fr": "Postes & Stations de Travail",
+   "family_icon": "💻",
+   "requires_inventory_number": 1,
+   "requires_serial_number": 1,
+   "metadata_schema": "[{\"key\":\"processor\",\"label_ar\":\"المعالج\",\"label_fr\":\"Processeur\",\"type\":\"text\",\"unit\":\"\"},{\"key\":\"ram_gb\",\"label_ar\":\"الذاكرة RAM\",\"label_fr\":\"Mémoire RAM\",\"type\":\"number\",\"unit\":\"GB\"},{\"key\":\"storage_type\",\"label_ar\":\"نوع التخزين\",\"label_fr\":\"Type de stockage\",\"type\":\"text\",\"unit\":\"\"},{\"key\":\"storage_capacity_gb\",\"label_ar\":\"سعة التخزين\",\"label_fr\":\"Capacité de stockage\",\"type\":\"number\",\"unit\":\"GB\"},{\"key\":\"operating_system\",\"label_ar\":\"نظام التشغيل\",\"label_fr\":\"Système d’exploitation\",\"type\":\"text\",\"unit\":\"\"},{\"key\":\"graphics_card\",\"label_ar\":\"بطاقة الرسوميات\",\"label_fr\":\"Carte graphique\",\"type\":\"text\",\"unit\":\"\"}]",
+   "is_active": 1
+  },
+  {
+   "id": "cat-eq-pcport",
+   "code": "PC-PORT",
+   "name": "أجهزة كمبيوتر محمولة ولوحات رقمية",
+   "name_ar": "أجهزة كمبيوتر محمولة ولوحات رقمية",
+   "name_fr": "Ordinateurs Portables & Tablettes",
+   "family_key": "workstations_pc",
+   "family_ar": "الحواسيب ومحطات العمل",
+   "family_fr": "Postes & Stations de Travail",
+   "family_icon": "💻",
+   "requires_inventory_number": 1,
+   "requires_serial_number": 1,
+   "metadata_schema": "[{\"key\":\"processor\",\"label_ar\":\"المعالج\",\"label_fr\":\"Processeur\",\"type\":\"text\",\"unit\":\"\"},{\"key\":\"ram_gb\",\"label_ar\":\"الذاكرة RAM\",\"label_fr\":\"Mémoire RAM\",\"type\":\"number\",\"unit\":\"GB\"},{\"key\":\"storage_type\",\"label_ar\":\"نوع التخزين\",\"label_fr\":\"Type de stockage\",\"type\":\"text\",\"unit\":\"\"},{\"key\":\"storage_capacity_gb\",\"label_ar\":\"سعة التخزين\",\"label_fr\":\"Capacité de stockage\",\"type\":\"number\",\"unit\":\"GB\"},{\"key\":\"screen_size_inch\",\"label_ar\":\"قياس الشاشة\",\"label_fr\":\"Taille de l’écran\",\"type\":\"number\",\"unit\":\"″\"},{\"key\":\"battery_condition\",\"label_ar\":\"حالة البطارية\",\"label_fr\":\"État de la batterie\",\"type\":\"text\",\"unit\":\"\"},{\"key\":\"operating_system\",\"label_ar\":\"نظام التشغيل\",\"label_fr\":\"Système d’exploitation\",\"type\":\"text\",\"unit\":\"\"}]",
+   "is_active": 1
+  },
+  {
+   "id": "cat-eq-peripherals",
+   "code": "PERIPHERALS",
+   "name": "طوارف وملحقات خارجية",
+   "name_ar": "طوارف وملحقات خارجية",
+   "name_fr": "Périphériques & Accessoires Externes",
+   "family_key": "components_peripherals",
+   "family_ar": "المكونات الداخلية، قطع الغيار والطوارف",
+   "family_fr": "Composants Internes & Périphériques",
+   "family_icon": "🧩",
+   "requires_inventory_number": 1,
+   "requires_serial_number": 1,
+   "metadata_schema": "[{\"key\":\"device_type\",\"label_ar\":\"نوع الملحق\",\"label_fr\":\"Type de périphérique\",\"type\":\"text\",\"unit\":\"\"},{\"key\":\"connectivity\",\"label_ar\":\"طريقة الاتصال\",\"label_fr\":\"Connectivité (USB / Filaire / Sans fil)\",\"type\":\"text\",\"unit\":\"\"},{\"key\":\"compatibility\",\"label_ar\":\"التوافقية مع الأنظمة\",\"label_fr\":\"Compatibilité\",\"type\":\"text\",\"unit\":\"\"}]",
+   "is_active": 1
+  },
+  {
+   "id": "cat-eq-printers",
+   "code": "PRINTERS",
+   "name": "طابعات وماسحات ضوئية وآلات متعددة الوظائف",
+   "name_ar": "طابعات وماسحات ضوئية وآلات متعددة الوظائف",
+   "name_fr": "Imprimantes, Scanners & Multifonctions",
+   "family_key": "print_scan",
+   "family_ar": "الطباعة، النسخ والمسح الوثائقي",
+   "family_fr": "Impression & Numérisation Documentaire",
+   "family_icon": "🖨️",
+   "requires_inventory_number": 1,
+   "requires_serial_number": 1,
+   "metadata_schema": "[{\"key\":\"printing_technology\",\"label_ar\":\"تقنية الطباعة\",\"label_fr\":\"Technologie d’impression\",\"type\":\"text\",\"unit\":\"\"},{\"key\":\"color_mode\",\"label_ar\":\"نمط الألوان\",\"label_fr\":\"Mode couleur\",\"type\":\"text\",\"unit\":\"\"},{\"key\":\"paper_size\",\"label_ar\":\"مقاس الورق\",\"label_fr\":\"Format papier\",\"type\":\"text\",\"unit\":\"\"},{\"key\":\"print_speed_ppm\",\"label_ar\":\"سرعة الطباعة\",\"label_fr\":\"Vitesse d’impression\",\"type\":\"number\",\"unit\":\"ppm\"},{\"key\":\"duplex\",\"label_ar\":\"الطباعة على الوجهين\",\"label_fr\":\"Recto verso\",\"type\":\"text\",\"unit\":\"\"},{\"key\":\"network_enabled\",\"label_ar\":\"الاتصال بالشبكة\",\"label_fr\":\"Connexion réseau\",\"type\":\"text\",\"unit\":\"\"}]",
+   "is_active": 1
+  },
+  {
+   "id": "cat-eq-servers",
+   "code": "SERVERS",
+   "name": "خوادم ومنظومات التخزين المركزي",
+   "name_ar": "خوادم ومنظومات التخزين المركزي",
+   "name_fr": "Serveurs & Stockage Centralisé",
+   "family_key": "servers_infra",
+   "family_ar": "الخوادم والبنية التحتية للمركز",
+   "family_fr": "Serveurs & Infrastructures Datacenter",
+   "family_icon": "🗄️",
+   "requires_inventory_number": 1,
+   "requires_serial_number": 1,
+   "metadata_schema": "[{\"key\":\"processor\",\"label_ar\":\"المعالج\",\"label_fr\":\"Processeur\",\"type\":\"text\",\"unit\":\"\"},{\"key\":\"cpu_count\",\"label_ar\":\"عدد المعالجات\",\"label_fr\":\"Nombre de processeurs\",\"type\":\"number\",\"unit\":\"\"},{\"key\":\"ram_gb\",\"label_ar\":\"الذاكرة RAM\",\"label_fr\":\"Mémoire RAM\",\"type\":\"number\",\"unit\":\"GB\"},{\"key\":\"storage_configuration\",\"label_ar\":\"تشكيلة التخزين\",\"label_fr\":\"Configuration du stockage\",\"type\":\"text\",\"unit\":\"\"},{\"key\":\"raid_level\",\"label_ar\":\"مستوى RAID\",\"label_fr\":\"Niveau RAID\",\"type\":\"text\",\"unit\":\"\"},{\"key\":\"operating_system\",\"label_ar\":\"نظام التشغيل\",\"label_fr\":\"Système d’exploitation\",\"type\":\"text\",\"unit\":\"\"}]",
+   "is_active": 1
+  },
+  {
+   "id": "cat-eq-shredders",
+   "code": "SHREDDERS",
+   "name": "أجهزة إتلاف الوثائق والوسائط الممغنطة (Destructeurs Sécurisés)",
+   "name_ar": "أجهزة إتلاف الوثائق والوسائط الممغنطة (Destructeurs Sécurisés)",
+   "name_fr": "Destructeurs Sécurisés de Documents & Médias",
+   "family_key": "power_security",
+   "family_ar": "الطاقة، المنظمات الكهربائية والأمن المادي",
+   "family_fr": "Énergie, Onduleurs & Sécurité Physique",
+   "family_icon": "⚡",
+   "requires_inventory_number": 1,
+   "requires_serial_number": 1,
+   "metadata_schema": "[{\"key\":\"security_level\",\"label_ar\":\"مستوى الأمان الأمني\",\"label_fr\":\"Niveau de sécurité DIN 66399 (P-4 / P-5 / P-7)\",\"type\":\"text\",\"unit\":\"\"},{\"key\":\"cut_type\",\"label_ar\":\"نوع التمزيق\",\"label_fr\":\"Type de coupe (Particules / Micro-coupe)\",\"type\":\"text\",\"unit\":\"\"},{\"key\":\"sheet_capacity\",\"label_ar\":\"سعة التمزيق بالدفعة\",\"label_fr\":\"Capacité de feuilles par passage\",\"type\":\"number\",\"unit\":\"\"},{\"key\":\"bin_capacity_liters\",\"label_ar\":\"سعة سلة التجميع\",\"label_fr\":\"Volume du bac collecteur\",\"type\":\"number\",\"unit\":\"L\"}]",
+   "is_active": 1
+  },
+  {
+   "id": "cat-eq-storage",
+   "code": "STORAGE",
+   "name": "أقراص ووسائط التخزين الداخلية والخارجية (Disques HDD / SSD / NVMe)",
+   "name_ar": "أقراص ووسائط التخزين الداخلية والخارجية (Disques HDD / SSD / NVMe)",
+   "name_fr": "Disques & Supports de Stockage (HDD, SSD, NVMe)",
+   "family_key": "components_peripherals",
+   "family_ar": "المكونات الداخلية، قطع الغيار والطوارف",
+   "family_fr": "Composants Internes & Périphériques",
+   "family_icon": "🧩",
+   "requires_inventory_number": 1,
+   "requires_serial_number": 1,
+   "metadata_schema": "[{\"key\":\"storage_type\",\"label_ar\":\"نوع وسيط التخزين\",\"label_fr\":\"Type de support (HDD / SSD / NVMe)\",\"type\":\"text\",\"unit\":\"\"},{\"key\":\"capacity_gb\",\"label_ar\":\"السعة\",\"label_fr\":\"Capacité\",\"type\":\"number\",\"unit\":\"GB\"},{\"key\":\"form_factor\",\"label_ar\":\"الحجم الفيزيائي\",\"label_fr\":\"Format (2.5\\\" / 3.5\\\" / M.2)\",\"type\":\"text\",\"unit\":\"\"},{\"key\":\"interface\",\"label_ar\":\"واجهة التوصيل\",\"label_fr\":\"Interface (SATA / SAS / PCIe)\",\"type\":\"text\",\"unit\":\"\"},{\"key\":\"rpm\",\"label_ar\":\"سرعة الدوران (للأقراص الممغنطة)\",\"label_fr\":\"Vitesse de rotation\",\"type\":\"number\",\"unit\":\"RPM\"}]",
+   "is_active": 1
+  },
+  {
+   "id": "cat-eq-ups",
+   "code": "UPS",
+   "name": "مغذيات الطاقة ووحدات التوزيع الكهربائي",
+   "name_ar": "مغذيات الطاقة ووحدات التوزيع الكهربائي",
+   "name_fr": "Onduleurs & Distribution d’Énergie",
+   "family_key": "power_security",
+   "family_ar": "الطاقة، المنظمات الكهربائية والأمن المادي",
+   "family_fr": "Énergie, Onduleurs & Sécurité Physique",
+   "family_icon": "⚡",
+   "requires_inventory_number": 1,
+   "requires_serial_number": 1,
+   "metadata_schema": "[{\"key\":\"power_va\",\"label_ar\":\"القدرة الظاهرية\",\"label_fr\":\"Puissance apparente\",\"type\":\"number\",\"unit\":\"VA\"},{\"key\":\"power_w\",\"label_ar\":\"القدرة الفعلية\",\"label_fr\":\"Puissance active\",\"type\":\"number\",\"unit\":\"W\"},{\"key\":\"battery_count\",\"label_ar\":\"عدد البطاريات\",\"label_fr\":\"Nombre de batteries\",\"type\":\"number\",\"unit\":\"\"},{\"key\":\"autonomy_minutes\",\"label_ar\":\"مدة الاستقلالية\",\"label_fr\":\"Autonomie\",\"type\":\"number\",\"unit\":\"min\"},{\"key\":\"input_voltage\",\"label_ar\":\"جهد الإدخال\",\"label_fr\":\"Tension d’entrée\",\"type\":\"number\",\"unit\":\"V\"},{\"key\":\"output_voltage\",\"label_ar\":\"جهد الخرج\",\"label_fr\":\"Tension de sortie\",\"type\":\"number\",\"unit\":\"V\"}]",
+   "is_active": 1
+  }
+ ],
+ "consumable_categories": [
+  {
+   "id": "cat-cs-acc-gen",
+   "code": "ACCESSORIES",
+   "name_ar": "ملحقات وبطاريات ومواد حماية",
+   "name_fr": "Accessoires, Batteries & Protection",
+   "family_key": "maint_protection",
+   "family_ar": "الصيانة، الطاقة والحماية",
+   "family_fr": "Maintenance, Énergie & Protection",
+   "family_icon": "🧰",
+   "description": "ملحقات إدخال وإخراج وتوصيل عامة",
+   "metadata_schema": "[{\"key\":\"accessory_type\",\"label_ar\":\"نوع الملحق\",\"label_fr\":\"Type d’accessoire\",\"type\":\"text\",\"unit\":\"\"},{\"key\":\"connectivity\",\"label_ar\":\"طريقة الاتصال\",\"label_fr\":\"Connectivité\",\"type\":\"text\",\"unit\":\"\"},{\"key\":\"compatibility\",\"label_ar\":\"التوافق\",\"label_fr\":\"Compatibilité\",\"type\":\"text\",\"unit\":\"\"},{\"key\":\"color\",\"label_ar\":\"اللون\",\"label_fr\":\"Couleur\",\"type\":\"text\",\"unit\":\"\"}]",
+   "is_active": 1
+  },
+  {
+   "id": "cat-cs-cables",
+   "code": "CABLES",
+   "name_ar": "كوابل وموصلات",
+   "name_fr": "Câbles & Connectique",
+   "family_key": "cabling_connect",
+   "family_ar": "كوابل التوصيل والشبكات",
+   "family_fr": "Câblage, Connectique & Réseau",
+   "family_icon": "🔌",
+   "description": "كوابل ربط الحواسيب بالشبكة وبكرات كوابل التمديدات الداخلية",
+   "metadata_schema": "[{\"key\":\"cable_standard\",\"label_ar\":\"المعيار والفئة (Cat6 / Cat6A / Cat7)\",\"label_fr\":\"Catégorie / Norme\",\"type\":\"text\",\"unit\":\"\"},{\"key\":\"length_m\",\"label_ar\":\"الطول بالمتر\",\"label_fr\":\"Longueur\",\"type\":\"number\",\"unit\":\"m\"},{\"key\":\"connector_type\",\"label_ar\":\"نوع الموصلات في الطرفين\",\"label_fr\":\"Type de connecteurs\",\"type\":\"text\",\"unit\":\"\"},{\"key\":\"shielding\",\"label_ar\":\"نوع التدريع (UTP / FTP / SFTP)\",\"label_fr\":\"Blindage\",\"type\":\"text\",\"unit\":\"\"}]",
+   "is_active": 1
+  },
+  {
+   "id": "cat-cs-maint-gen",
+   "code": "MAINTENANCE",
+   "name_ar": "مواد الصيانة والتنظيف",
+   "name_fr": "Maintenance & Nettoyage",
+   "family_key": "maint_protection",
+   "family_ar": "الصيانة، الطاقة والحماية",
+   "family_fr": "Maintenance, Énergie & Protection",
+   "family_icon": "🧰",
+   "description": "مستهلكات عامة للورش والتدخلات التقنية",
+   "metadata_schema": "[{\"key\":\"product_type\",\"label_ar\":\"نوع المادة\",\"label_fr\":\"Type de produit\",\"type\":\"text\",\"unit\":\"\"},{\"key\":\"volume_ml\",\"label_ar\":\"الحجم\",\"label_fr\":\"Volume\",\"type\":\"number\",\"unit\":\"ml\"},{\"key\":\"usage\",\"label_ar\":\"مجال الاستعمال\",\"label_fr\":\"Usage\",\"type\":\"text\",\"unit\":\"\"},{\"key\":\"safety_notes\",\"label_ar\":\"احتياطات السلامة\",\"label_fr\":\"Précautions\",\"type\":\"text\",\"unit\":\"\"},{\"key\":\"expiration_date\",\"label_ar\":\"تاريخ انتهاء الصلاحية\",\"label_fr\":\"Date d’expiration\",\"type\":\"date\",\"unit\":\"\"}]",
+   "is_active": 1
+  },
+  {
+   "id": "cat-cs-paper",
+   "code": "PAPER",
+   "name_ar": "ورق ووسائط الطباعة",
+   "name_fr": "Papier & Supports d’Impression",
+   "family_key": "paper_media",
+   "family_ar": "الورق ومستلزمات الطباعة",
+   "family_fr": "Papiers & Supports d’Impression",
+   "family_icon": "📄",
+   "description": "رزم الورق المكتبي القياسي للطباعة والنسخ العادي",
+   "metadata_schema": "[{\"key\":\"paper_size\",\"label_ar\":\"مقاس الورق\",\"label_fr\":\"Format papier\",\"type\":\"text\",\"unit\":\"\"},{\"key\":\"weight_gsm\",\"label_ar\":\"الوزن بالجرام\",\"label_fr\":\"Grammage\",\"type\":\"number\",\"unit\":\"g/m²\"},{\"key\":\"color\",\"label_ar\":\"اللون\",\"label_fr\":\"Couleur\",\"type\":\"text\",\"unit\":\"\"},{\"key\":\"sheets_per_pack\",\"label_ar\":\"عدد الأوراق في الرزمة\",\"label_fr\":\"Feuilles par rame\",\"type\":\"number\",\"unit\":\"\"},{\"key\":\"finish\",\"label_ar\":\"التشطيب\",\"label_fr\":\"Finition\",\"type\":\"text\",\"unit\":\"\"}]",
+   "is_active": 1
+  },
+  {
+   "id": "cat-cs-storage",
+   "code": "STORAGE",
+   "name_ar": "وسائط التخزين",
+   "name_fr": "Supports de Stockage",
+   "family_key": "storage_media",
+   "family_ar": "وسائط التخزين المتنقلة والأرشفة",
+   "family_fr": "Supports de Stockage & Sauvegarde",
+   "family_icon": "💾",
+   "description": "فلاش ديسك وبطاقات ذاكرة رقمية بمختلف السعات",
+   "metadata_schema": "[{\"key\":\"storage_type\",\"label_ar\":\"نوع وسيط التخزين (فلاش ديسك / بطاقة ذاكرة)\",\"label_fr\":\"Type de support\",\"type\":\"text\",\"unit\":\"\"},{\"key\":\"capacity_gb\",\"label_ar\":\"السعة الإجمالية\",\"label_fr\":\"Capacité\",\"type\":\"number\",\"unit\":\"GB\"},{\"key\":\"interface\",\"label_ar\":\"الواجهة (USB 3.2 / UHS-I)\",\"label_fr\":\"Interface\",\"type\":\"text\",\"unit\":\"\"},{\"key\":\"read_speed\",\"label_ar\":\"سرعة القراءة القصوى\",\"label_fr\":\"Vitesse de lecture\",\"type\":\"text\",\"unit\":\"\"}]",
+   "is_active": 1
+  },
+  {
+   "id": "cat-cs-toner",
+   "code": "TONER",
+   "name_ar": "أحبار وخراطيش ومستهلكات الطباعة",
+   "name_fr": "Toners, Encres & Consommables d’Impression",
+   "family_key": "ink_toners",
+   "family_ar": "الأحبار وخراطيش الطباعة",
+   "family_fr": "Cartouches, Toners & Tambours",
+   "family_icon": "🖨️",
+   "description": "خراطيش وأحبار الطابعات الليزرية أحادية اللون",
+   "metadata_schema": "[{\"key\":\"manufacturer\",\"label_ar\":\"العلامة التجارية\",\"label_fr\":\"Marque\",\"type\":\"text\",\"unit\":\"\"},{\"key\":\"compatible_models\",\"label_ar\":\"الأجهزة المتوافقة\",\"label_fr\":\"Modèles compatibles\",\"type\":\"text\",\"unit\":\"\"},{\"key\":\"color\",\"label_ar\":\"اللون\",\"label_fr\":\"Couleur\",\"type\":\"text\",\"unit\":\"\"},{\"key\":\"yield_pages\",\"label_ar\":\"مردود الصفحات\",\"label_fr\":\"Rendement\",\"type\":\"number\",\"unit\":\"pages\"},{\"key\":\"cartridge_type\",\"label_ar\":\"نوع الخرطوشة\",\"label_fr\":\"Type de cartouche\",\"type\":\"text\",\"unit\":\"\"}]",
+   "is_active": 1
+  }
+ ]
+}

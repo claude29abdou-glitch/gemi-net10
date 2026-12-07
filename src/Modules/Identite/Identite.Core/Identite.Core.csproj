@@ -11,6 +11,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="GEMI.Modules.Identite.Web" />
     <InternalsVisibleTo Include="Identite.Tests" />
+    <InternalsVisibleTo Include="GEMI.IntegrationTests" />
   </ItemGroup>
 
   <ItemGroup>

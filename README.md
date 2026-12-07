@@ -37,9 +37,18 @@ familles, libellés de catégories, types de composants) sont dans `GEMI.SharedK
 ## Base de données : SQLite (gemi.db de la version Next.js)
 
 L'application travaille directement sur le fichier SQLite `gemi.db` de la version Next.js : mêmes tables, mêmes colonnes,
-mêmes formats de date (`CURRENT_TIMESTAMP`). Le schéma reste créé et tenu à jour par `lib/db.js` de la version Next.js ;
-la version .NET ne fait que compléter les données de départ manquantes (compte `admin`, structure, magasins, grades,
-paramètres, catalogue des catégories) sans rien écraser.
+mêmes formats de date (`CURRENT_TIMESTAMP`). La version .NET est **autonome** : si `gemi.db` n'existe pas, elle le crée.
+Au démarrage, `GEMI.SharedKernel/Persistence/SqliteSchema.cs` rejoue le schéma de `lib/db.js` (scripts `Persistence/Schema/*.sql`,
+repris tels quels, et ajouts de colonnes `ensureColumn`, dans le même ordre) : une base neuve obtient exactement le schéma
+d'une installation neuve Next.js, une base Next.js existante est ouverte sans rien recréer ni effacer, une base plus ancienne
+reçoit les colonnes manquantes. Les données de départ (compte `admin`, structure, magasins, grades, paramètres, catalogue
+des catégories) sont ensuite complétées sans rien écraser. Les évolutions propres à .NET s'ajoutent dans
+`SqliteSchema.Migrations` (version gardée dans `PRAGMA user_version`, que la version Next.js n'utilise pas).
+
+Non repris de `lib/db.js` : les réparations ponctuelles d'anciennes données (affectations des C12 annulés, fusion de
+catégories, compléments des composants, numéros de série des anciens C12, ancien code de première connexion
+`gemi-setup-code.txt`). Elles ont déjà été appliquées aux bases existantes par la version Next.js et ne concernent pas
+une base neuve.
 
 - Chaîne `ConnectionStrings:Sqlite` (chemin relatif = dossier de l'application) :
   - développement (`appsettings.Development.json`) : `..\..\data\gemi.db`, soit `GEMI_MVC\data\gemi.db` ;
@@ -59,7 +68,7 @@ dotnet build GEMI.sln
 dotnet run --project src\GEMI.Web          # http://localhost:5095
 ```
 
-Au démarrage, l'application ouvre `data\gemi.db` (erreur explicite si le fichier manque) puis complète les données de départ.
+Au démarrage, l'application ouvre `data\gemi.db`, ou le crée s'il n'existe pas, puis complète le schéma et les données de départ.
 
 ## Plus tard : copier gemi.db vers SQL Server (non utilisé pour l'instant)
 

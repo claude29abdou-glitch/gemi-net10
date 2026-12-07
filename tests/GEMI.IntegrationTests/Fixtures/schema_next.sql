@@ -1,5 +1,5 @@
--- Schéma SQLite produit par la version Next.js (src/lib/db.js), extrait de sqlite_master le 2026-12-07.
--- Structure seule, sans aucune donnée. Sert de base vide aux tests en attendant le migrateur .NET (étape 1).
+-- Schéma SQLite de la base RÉELLE de la version Next.js (gemi.db du poste, créée par d'anciennes versions puis
+-- complétée par ensureColumn), extrait de sqlite_master le 2026-12-07. Structure seule, sans aucune donnée.
 
 CREATE TABLE accounting_document_lines (
     id TEXT PRIMARY KEY,

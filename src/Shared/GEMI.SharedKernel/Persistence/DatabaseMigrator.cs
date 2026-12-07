@@ -8,8 +8,8 @@ using Microsoft.Extensions.Logging;
 namespace GEMI.SharedKernel.Persistence;
 
 /// <summary>
-/// Ouvre la base SQLite gemi.db (schéma créé et tenu à jour par la version Next.js, lib/db.js),
-/// passe en journal WAL comme lib/db.js, puis complète les données de départ sans rien écraser.
+/// Ouvre la base SQLite gemi.db, ou la crée si elle n'existe pas, comme lib/db.js : journal WAL, clés étrangères,
+/// schéma créé ou complété par <see cref="SqliteSchema"/>, puis données de départ complétées sans rien écraser.
 /// </summary>
 public sealed class DatabaseMigrator(IServiceProvider services, IConfiguration configuration, IHostEnvironment environment,
     ILogger<DatabaseMigrator> logger)
@@ -18,21 +18,27 @@ public sealed class DatabaseMigrator(IServiceProvider services, IConfiguration c
     {
         SqliteDatabase.EnsureEngine();
         var path = SqliteDatabase.FilePath(configuration, environment);
-        if (!File.Exists(path))
+        var created = !File.Exists(path);
+        if (created)
         {
-            throw new InvalidOperationException(
-                $"Base SQLite introuvable : {path}. Copiez à cet endroit la base gemi.db de la version Next.js " +
-                "ou corrigez ConnectionStrings:Sqlite dans appsettings.json.");
+            // Installation neuve : la base est créée ici, comme le fait lib/db.js au premier lancement.
+            var directory = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
         }
 
+        int version;
         await using (var connection = new SqliteConnection(SqliteDatabase.ConnectionString(configuration, environment)))
         {
             await connection.OpenAsync(cancellationToken);
-            await using var command = connection.CreateCommand();
-            command.CommandText = "PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;";
-            await command.ExecuteNonQueryAsync(cancellationToken);
+            await using (var command = connection.CreateCommand())
+            {
+                command.CommandText = "PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;";
+                await command.ExecuteNonQueryAsync(cancellationToken);
+            }
+            version = SqliteSchema.Apply(connection);
         }
-        logger.LogInformation("Base SQLite : {Path}", path);
+        logger.LogInformation("Base SQLite {State} : {Path} (schéma version {Version})",
+            created ? "créée" : "ouverte", path, version);
 
         if (seed)
         {

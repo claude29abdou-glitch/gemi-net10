@@ -28,8 +28,8 @@ public sealed class GemiTestHost : IAsyncDisposable
 
     public TestDatabase Database { get; }
 
-    /// <summary>Base vide (schéma Next.js) + données de départ des modules.</summary>
-    public static Task<GemiTestHost> StartAsync() => StartAsync(TestDatabase.CreateEmpty());
+    /// <summary>Installation neuve : la base est créée par l'application, puis les données de départ des modules.</summary>
+    public static Task<GemiTestHost> StartAsync() => StartAsync(TestDatabase.New());
 
     public static async Task<GemiTestHost> StartAsync(TestDatabase database)
     {
@@ -78,6 +78,13 @@ public sealed class GemiTestHost : IAsyncDisposable
         return (await connection.ExecuteScalarAsync<T>(sql, param))!;
     }
 
+    /// <summary>Écriture SQL directe pour préparer les données d'un test.</summary>
+    public async Task ExecuteAsync(string sql, object? param = null)
+    {
+        await using var connection = new SqliteConnection($"Data Source={Database.FilePath};Pooling=False");
+        await connection.ExecuteAsync(sql, param);
+    }
+
     public async ValueTask DisposeAsync()
     {
         await _services.DisposeAsync();
@@ -101,6 +108,9 @@ public sealed class UserContext(AsyncServiceScope scope) : IAsyncDisposable
     public Task<T> SendAsync<T>(ICommand<T> command) => Dispatcher.SendAsync(command);
 
     public Task<T> QueryAsync<T>(IQuery<T> query) => Dispatcher.QueryAsync(query);
+
+    /// <summary>Service d'un module (ex. DatabaseAdministration) dans une portée neuve, au nom de cet utilisateur.</summary>
+    public Task<T> RunAsync<T>(Func<IServiceProvider, Task<T>> work) => Dispatcher.RunAsync(work);
 
     public ValueTask DisposeAsync() => scope.DisposeAsync();
 }

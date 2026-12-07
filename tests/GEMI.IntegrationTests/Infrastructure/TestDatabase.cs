@@ -4,7 +4,8 @@ namespace GEMI.IntegrationTests.Infrastructure;
 
 /// <summary>
 /// Base SQLite jetable pour un test : un fichier gemi.db neuf dans un dossier temporaire, supprimé à la fin.
-/// Jamais la base réelle : <see cref="CreateEmpty"/> part du schéma de la version Next.js sans données,
+/// Jamais la base réelle : <see cref="New"/> laisse l'application créer la base (installation neuve),
+/// <see cref="CreateEmpty"/> part du schéma de la version Next.js sans données,
 /// <see cref="CopyOf"/> travaille sur une copie d'une base existante.
 /// </summary>
 public sealed class TestDatabase : IDisposable
@@ -20,11 +21,18 @@ public sealed class TestDatabase : IDisposable
 
     public string FilePath { get; }
 
-    /// <summary>Base vide créée avec le schéma de lib/db.js (Fixtures/schema_next.sql).</summary>
-    public static TestDatabase CreateEmpty()
+    /// <summary>Aucun fichier : l'application crée gemi.db elle-même, comme sur une installation neuve.</summary>
+    public static TestDatabase New() => new(NewDirectory());
+
+    /// <summary>
+    /// Base vide au schéma de la version Next.js, sans données.
+    /// <c>schema_next.sql</c> : schéma de la base réelle du poste (historique, complétée par ensureColumn) ;
+    /// <c>schema_next_fresh.sql</c> : schéma d'une installation neuve de la version Next.js.
+    /// </summary>
+    public static TestDatabase CreateEmpty(string fixture = "schema_next.sql")
     {
         var database = new TestDatabase(NewDirectory());
-        var schema = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "schema_next.sql"));
+        var schema = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", fixture));
         using var connection = new SqliteConnection($"Data Source={database.FilePath};Pooling=False");
         connection.Open();
         using var command = connection.CreateCommand();

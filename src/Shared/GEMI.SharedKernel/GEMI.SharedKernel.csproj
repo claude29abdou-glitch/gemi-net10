@@ -18,5 +18,6 @@
   <ItemGroup>
     <EmbeddedResource Include="Resources\catalog.json" LogicalName="GEMI.catalog.json" />
     <EmbeddedResource Include="Resources\import-templates.json" LogicalName="GEMI.import-templates.json" />
+    <EmbeddedResource Include="Persistence\Schema\*.sql" LogicalName="GEMI.Schema.%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

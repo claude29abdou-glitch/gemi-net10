@@ -1,4 +1,4 @@
-﻿# LOGECI / GEMI — ASP.NET Core MVC (modulaire, SQLite, hors ligne)
+# LOGECI / GEMI — ASP.NET Core MVC (modulaire, SQLite, hors ligne)
 
 Réécriture de l'application GEMI (Next.js + SQLite, `gestion_equip_info`) en **ASP.NET Core MVC .NET 10**
 sur la **même base SQLite `gemi.db`** que la version Next.js, selon l'architecture modulaire de `architecture_net_mvc_modulaire.txt`.

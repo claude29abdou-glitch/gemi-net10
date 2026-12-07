@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+  <PropertyGroup>
+    <RootNamespace>GEMI.Modules.Acquisitions.Web</RootNamespace>
+    <AssemblyName>GEMI.Modules.Acquisitions.Web</AssemblyName>
+    <AddRazorSupportForMvc>true</AddRazorSupportForMvc>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\Shared\GEMI.SharedUI\GEMI.SharedUI.csproj" />
+    <ProjectReference Include="..\Acquisitions.Core\Acquisitions.Core.csproj" />
+    <ProjectReference Include="..\Acquisitions.Contracts\Acquisitions.Contracts.csproj" />
+    <ProjectReference Include="..\..\Identite\Identite.Contracts\Identite.Contracts.csproj" />
+    <ProjectReference Include="..\..\Organisation\Organisation.Contracts\Organisation.Contracts.csproj" />
+    <ProjectReference Include="..\..\Equipements\Equipements.Contracts\Equipements.Contracts.csproj" />
+    <ProjectReference Include="..\..\Consommables\Consommables.Contracts\Consommables.Contracts.csproj" />
+    <ProjectReference Include="..\..\Documents\Documents.Contracts\Documents.Contracts.csproj" />
+    <ProjectReference Include="..\..\Documents\Documents.Web\Documents.Web.csproj" />
+  </ItemGroup>
+</Project>

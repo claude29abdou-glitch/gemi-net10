@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+  <PropertyGroup>
+    <RootNamespace>GEMI.Modules.Organisation.Web</RootNamespace>
+    <AssemblyName>GEMI.Modules.Organisation.Web</AssemblyName>
+    <AddRazorSupportForMvc>true</AddRazorSupportForMvc>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\Shared\GEMI.SharedUI\GEMI.SharedUI.csproj" />
+    <ProjectReference Include="..\Organisation.Core\Organisation.Core.csproj" />
+    <ProjectReference Include="..\Organisation.Contracts\Organisation.Contracts.csproj" />
+    <ProjectReference Include="..\..\Identite\Identite.Contracts\Identite.Contracts.csproj" />
+  </ItemGroup>
+</Project>

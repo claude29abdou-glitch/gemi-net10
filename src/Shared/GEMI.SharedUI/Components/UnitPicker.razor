@@ -1,0 +1,209 @@
+@* Choix d'une structure dans l'arbre des unités, avec recherche (ex-components/UnitPicker.jsx). *@
+@using Microsoft.JSInterop
+@inject IJSRuntime JS
+
+<div class="relative @Class" dir="@(IsAr ? "rtl" : "ltr")">
+    <select required="@Required" value="@Value" tabindex="-1" aria-hidden="true" class="pointer-events-none absolute h-px w-px opacity-0">
+        <option value=""></option>
+        @foreach (var entry in Selectable)
+        {
+            <option value="@entry.Unit.Id">@entry.Unit.Label(IsAr)</option>
+        }
+    </select>
+    <button @ref="buttonRef" type="button" disabled="@Disabled" @onclick="ToggleAsync" aria-haspopup="listbox" aria-expanded="@(open ? "true" : "false")"
+            class="flex w-full items-center gap-2 rounded-xl border border-slate-300 bg-white px-3 py-2 text-start text-xs font-semibold text-slate-700 outline-none transition hover:border-slate-400 focus:border-teal-500 focus:ring-2 focus:ring-teal-500/15 disabled:cursor-not-allowed disabled:bg-slate-100 @ButtonClass">
+        <Icon Name="Building2" Class="h-4 w-4 shrink-0 text-slate-400" />
+        <span class="@($"min-w-0 flex-1 truncate {(Selected is not null ? "" : "text-slate-400")}")">
+            @(Selected is not null ? Selected.Label(IsAr) : Placeholder)
+        </span>
+        @if (!string.IsNullOrEmpty(Selected?.Code))
+        {
+            <span class="hidden shrink-0 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[9px] text-slate-500 sm:inline" dir="ltr">@Selected.Code</span>
+        }
+        <Icon Name="ChevronDown" Class="@($"h-4 w-4 shrink-0 text-slate-400 transition {(open ? "rotate-180" : "")}")" />
+    </button>
+
+    @if (open && anchor is not null)
+    {
+        var openAbove = anchor.ViewportHeight - anchor.Bottom < 300 && anchor.Top > 300;
+        var width = Math.Min(Math.Max(anchor.Width, 360), anchor.ViewportWidth - 16);
+        var left = Math.Max(8, Math.Min(anchor.Left, anchor.ViewportWidth - Math.Max(anchor.Width, 360) - 8));
+        var vertical = openAbove
+            ? $"bottom:{(anchor.ViewportHeight - anchor.Top + 6).ToString(System.Globalization.CultureInfo.InvariantCulture)}px"
+            : $"top:{(anchor.Bottom + 6).ToString(System.Globalization.CultureInfo.InvariantCulture)}px";
+        <div class="fixed inset-0 z-[9999]" @onclick="Close"></div>
+        <div dir="@(IsAr ? "rtl" : "ltr")" class="fixed z-[10000] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+             style="@($"left:{left.ToString(System.Globalization.CultureInfo.InvariantCulture)}px;width:{width.ToString(System.Globalization.CultureInfo.InvariantCulture)}px;{vertical}")">
+            <div class="border-b border-slate-100 bg-slate-50 p-2.5">
+                <div class="relative">
+                    <Icon Name="Search" Class="absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                    <input @ref="searchRef" type="search" value="@query" @oninput="e => query = e.Value?.ToString() ?? string.Empty"
+                           @onkeydown="OnKey" placeholder="@SearchPlaceholder" data-enter-no-submit
+                           class="w-full rounded-xl border border-slate-300 bg-white py-2 pe-9 ps-9 text-xs font-semibold outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-500/15" />
+                    @if (query.Length > 0)
+                    {
+                        <button type="button" @onclick="() => query = string.Empty" class="absolute end-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-slate-400 hover:bg-slate-100">
+                            <Icon Name="X" Class="h-3.5 w-3.5" />
+                        </button>
+                    }
+                </div>
+            </div>
+            <div class="max-h-72 overflow-y-auto p-1.5">
+                @if (AllowEmpty)
+                {
+                    <button type="button" @onclick='() => ChooseAsync("")'
+                            class="@($"flex w-full items-center gap-2 rounded-xl px-3 py-2 text-start text-xs {(string.IsNullOrEmpty(Value) ? "bg-teal-50 text-teal-800" : "text-slate-500 hover:bg-slate-50")}")">
+                        <span class="flex-1">@EmptyLabel</span>
+                        @if (string.IsNullOrEmpty(Value))
+                        {
+                            <Icon Name="Check" Class="h-4 w-4" />
+                        }
+                    </button>
+                }
+                @{ var visible = VisibleOptions(); }
+                @if (visible.Count == 0)
+                {
+                    <p class="px-3 py-6 text-center text-xs text-slate-400">لا توجد وحدة مطابقة للبحث</p>
+                }
+                else
+                {
+                    @foreach (var entry in visible)
+                    {
+                        var unit = entry.Unit;
+                        var meta = MetaFormatter?.Invoke(unit);
+                        <button @key="unit.Id" type="button" @onclick="() => ChooseAsync(unit.Id)"
+                                class="@($"flex w-full items-center gap-2 rounded-xl px-3 py-2 text-start transition {(Value == unit.Id ? "bg-teal-50 text-teal-900" : "hover:bg-slate-50 text-slate-700")}")">
+                            <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-500">
+                                <Icon Name="Building2" Class="h-3.5 w-3.5" />
+                            </span>
+                            <span class="min-w-0 flex-1" style="@($"padding-inline-start:{Math.Min(entry.Depth, 5) * 9}px")">
+                                <span class="flex items-center gap-2">
+                                    <span class="truncate text-xs font-black">@unit.Label(IsAr)</span>
+                                    @if (!string.IsNullOrEmpty(unit.Code))
+                                    {
+                                        <span class="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[9px] text-slate-500" dir="ltr">@unit.Code</span>
+                                    }
+                                </span>
+                                <span class="block truncate text-[9px] text-slate-400">@entry.Path</span>
+                                @if (!string.IsNullOrEmpty(meta))
+                                {
+                                    <span class="block text-[9px] font-semibold text-teal-700">@meta</span>
+                                }
+                            </span>
+                            @if (Value == unit.Id)
+                            {
+                                <Icon Name="Check" Class="h-4 w-4 shrink-0 text-teal-700" />
+                            }
+                        </button>
+                    }
+                }
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private sealed record Entry(PickerUnit Unit, int Depth, string Path);
+
+    [Parameter] public IReadOnlyList<PickerUnit> Units { get; set; } = [];
+    [Parameter] public string? Value { get; set; }
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+    [Parameter] public bool IsAr { get; set; }
+    [Parameter] public string Placeholder { get; set; } = "— اختيار الوحدة أو المصلحة —";
+    [Parameter] public string SearchPlaceholder { get; set; } = "ابحث بالاسم أو الرمز أو الوحدة الأم...";
+    [Parameter] public string EmptyLabel { get; set; } = "بدون تحديد";
+    [Parameter] public bool AllowEmpty { get; set; } = true;
+    [Parameter] public bool Required { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public Func<PickerUnit, bool>? FilterUnit { get; set; }
+    [Parameter] public IReadOnlyCollection<string>? ExcludeIds { get; set; }
+    [Parameter] public Func<PickerUnit, string?>? MetaFormatter { get; set; }
+    [Parameter] public string? Class { get; set; }
+    [Parameter] public string? ButtonClass { get; set; }
+
+    private ElementReference buttonRef;
+    private ElementReference searchRef;
+    private bool open;
+    private bool focusSearch;
+    private string query = string.Empty;
+    private PickerAnchor? anchor;
+
+    private PickerUnit? Selected => Units.FirstOrDefault(u => u.Id == Value);
+
+    /// <summary>orderedHierarchy : racines puis enfants, triés par nom, avec le chemin « Parent › Enfant ».</summary>
+    private List<Entry> Hierarchy()
+    {
+        var units = Units.Where(u => u.IsActive).ToList();
+        var known = units.Select(u => u.Id).ToHashSet();
+        var byParent = units.GroupBy(u => u.ParentId is not null && known.Contains(u.ParentId) ? u.ParentId : "")
+            .ToDictionary(g => g.Key, g => g.OrderBy(u => u.Label(IsAr), StringComparer.Create(System.Globalization.CultureInfo.GetCultureInfo(IsAr ? "ar" : "fr"), false)).ToList());
+        var result = new List<Entry>();
+        var visited = new HashSet<string>();
+        void Visit(PickerUnit unit, int depth, List<string> ancestors)
+        {
+            if (!visited.Add(unit.Id)) return;
+            var name = unit.Label(IsAr);
+            var path = ancestors.Append(name).Where(s => s.Length > 0).ToList();
+            result.Add(new Entry(unit, depth, string.Join(" › ", path)));
+            foreach (var child in byParent.GetValueOrDefault(unit.Id) ?? []) Visit(child, depth + 1, path);
+        }
+        foreach (var root in byParent.GetValueOrDefault("") ?? []) Visit(root, 0, []);
+        foreach (var unit in units.Where(u => !visited.Contains(u.Id))) Visit(unit, 0, []);
+        return result;
+    }
+
+    private List<Entry> Selectable => Hierarchy()
+        .Where(e => (ExcludeIds is null || !ExcludeIds.Contains(e.Unit.Id)) && (FilterUnit is null || FilterUnit(e.Unit)))
+        .ToList();
+
+    private List<Entry> VisibleOptions()
+    {
+        var normalized = query.Trim().ToLowerInvariant();
+        if (normalized.Length == 0) return Selectable;
+        var terms = normalized.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        return Selectable.Where(e =>
+        {
+            var haystack = string.Join(' ', new[] { e.Unit.Code, e.Unit.Label(IsAr), e.Unit.Name, e.Unit.NameAr, e.Unit.NameFr, e.Path }
+                .Where(v => !string.IsNullOrEmpty(v))).ToLowerInvariant();
+            return terms.All(haystack.Contains);
+        }).ToList();
+    }
+
+    private async Task ToggleAsync()
+    {
+        if (open)
+        {
+            Close();
+            return;
+        }
+        anchor = await JS.InvokeAsync<PickerAnchor>("gemi.anchorRect", buttonRef);
+        open = true;
+        focusSearch = true;
+    }
+
+    private void Close()
+    {
+        open = false;
+        query = string.Empty;
+    }
+
+    private async Task ChooseAsync(string value)
+    {
+        Close();
+        await ValueChanged.InvokeAsync(value);
+    }
+
+    private void OnKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape") Close();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (focusSearch && open)
+        {
+            focusSearch = false;
+            await searchRef.FocusAsync();
+        }
+    }
+}

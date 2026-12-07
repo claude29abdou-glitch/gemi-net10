@@ -1,0 +1,485 @@
+@* Aperçu et impression des formulaires officiels C12 / C7 / C11 (ex-components/OfficialDocumentModal.jsx). *@
+@using GEMI.Modules.Documents.Core.Features.Registry
+@using GEMI.Modules.Documents.Core.Features.Workflow
+@using GEMI.Modules.Organisation.Contracts.Dtos
+@using Microsoft.JSInterop
+@inject IDispatcher Dispatcher
+@inject IJSRuntime JS
+
+@if (Document is { } doc)
+{
+    var isAr = L.IsAr;
+    var zoomStyle = $"--preview-zoom: {(zoom / 100.0).ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+    @if (doc.Type == "C12")
+    {
+        <div class="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-start justify-center p-2 overflow-y-auto c12-modal-shell">
+            <div class="bg-white rounded-2xl w-full max-w-[98vw] shadow-2xl border border-slate-300 my-2 overflow-hidden">
+                <div class="bg-[#0f2744] text-white px-4 py-3 flex flex-wrap items-center justify-between gap-3 no-print">
+                    <div class="flex items-center gap-2">
+                        <Icon Name="FileText" Class="h-5 w-5 text-emerald-400" />
+                        <span class="font-bold text-sm">معاينة النموذج الرسمي C12</span>
+                        <span class="rounded bg-white/10 px-2.5 py-0.5 text-sm font-black text-white" dir="ltr">@DocumentView.C12Number(doc.Number)</span>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        @ZoomControls(isAr)
+                        @FontControls(isAr)
+                        @BoldToggle(isAr ? "جعل تسمية العتاد والمستهلكات وكمياتها وأرقامها التسلسلية بخط عريض" : "Mettre en gras les désignations, quantités et numéros de série des équipements/consommables")
+                        <div class="flex items-center gap-1 rounded-lg border border-slate-600 bg-slate-800 p-1" role="group" aria-label="اختيار طباعة الرصيد المتبقي في العمود 14">
+                            <span class="px-2 text-[10px] font-bold text-slate-300">العمود 14</span>
+                            <button type="button" @onclick="() => showStockBalance = true" aria-pressed="@(showStockBalance ? "true" : "false")"
+                                    class="@($"rounded-md px-2.5 py-1 text-[10px] font-bold transition-colors {(showStockBalance ? "bg-amber-400 text-slate-950" : "text-slate-300 hover:bg-slate-700")}")">
+                                طباعة الباقي / Imprimer
+                            </button>
+                            <button type="button" @onclick="() => showStockBalance = false" aria-pressed="@(!showStockBalance ? "true" : "false")"
+                                    class="@($"rounded-md px-2.5 py-1 text-[10px] font-bold transition-colors {(!showStockBalance ? "bg-white text-slate-900" : "text-slate-300 hover:bg-slate-700")}")">
+                                فارغ / Laisser vide
+                            </button>
+                        </div>
+                        @if (OnCreateRestitution.HasDelegate && !doc.IsRestitution)
+                        {
+                            <button type="button" @onclick="CreateRestitutionAsync"
+                                    class="flex items-center gap-1.5 px-3 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-lg text-xs font-black shadow-xs transition"
+                                    title="تحرير سند C12 استرجاع لهذا العتاد">
+                                <Icon Name="RotateCcw" Class="h-4 w-4" />
+                                <span>C12 استرجاع لهذا العتاد</span>
+                            </button>
+                        }
+                        <button type="button" @onclick="() => PrintC12(1)"
+                                class="flex items-center gap-1.5 px-4 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold">
+                            <Icon Name="Printer" Class="h-4 w-4" />
+                            <span>طباعة النسخة الأولى</span>
+                        </button>
+                        <button type="button" @onclick="() => PrintC12(3)"
+                                class="flex items-center gap-1.5 px-4 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-bold">
+                            <Icon Name="Printer" Class="h-4 w-4" />
+                            <span>طباعة النسخ الثلاث</span>
+                        </button>
+                        <button type="button" @onclick="OnClose" class="p-1.5 text-slate-300 hover:text-white rounded-lg hover:bg-slate-800" aria-label="إغلاق المعاينة">
+                            <Icon Name="X" Class="h-5 w-5" />
+                        </button>
+                    </div>
+                </div>
+                @if (CanReorder && orderedItems.Count > 1 && doc.Status != "Cancelled")
+                {
+                    <details class="border-b border-slate-200 bg-slate-50 px-4 py-2 text-sm no-print">
+                        <summary class="cursor-pointer font-bold text-slate-700">@L.Tr("Réorganiser les lignes du C12 par glisser-déposer", "ترتيب أسطر C12 بالسحب والإفلات")</summary>
+                        <div class="mt-2 max-h-48 space-y-1 overflow-y-auto" dir="auto">
+                            @for (var i = 0; i < orderedItems.Count; i++)
+                            {
+                                var index = i;
+                                var item = orderedItems[index];
+                                <div @key="item.Id" draggable="@(savingOrder ? "false" : "true")"
+                                     @ondragstart="() => draggedIndex = index" @ondragover:preventDefault="true"
+                                     @ondrop="() => DropAsync(index)" @ondragend="() => draggedIndex = null"
+                                     class="flex cursor-grab items-center gap-2 rounded border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700 hover:border-sky-400">
+                                    <Icon Name="GripVertical" Class="h-4 w-4 shrink-0 text-slate-400" />
+                                    <span class="w-6 shrink-0 font-mono">@(index + 1).</span>
+                                    <span class="flex-1" dir="auto">@(DocumentView.First(item.Nomenclature, item.RegistrationNumber) ?? "—")</span>
+                                    <button type="button" disabled="@(savingOrder || index == 0)" @onclick="() => MoveLineAsync(index, index - 1)"
+                                            class="rounded px-1.5 hover:bg-slate-100 disabled:opacity-30" aria-label="@L.Tr("Monter", "تحريك للأعلى")">↑</button>
+                                    <button type="button" disabled="@(savingOrder || index == orderedItems.Count - 1)" @onclick="() => MoveLineAsync(index, index + 1)"
+                                            class="rounded px-1.5 hover:bg-slate-100 disabled:opacity-30" aria-label="@L.Tr("Descendre", "تحريك للأسفل")">↓</button>
+                                </div>
+                            }
+                        </div>
+                        @if (savingOrder)
+                        {
+                            <p class="mt-1 text-xs text-slate-500">@L.Tr("Enregistrement de l’ordre…", "جار حفظ الترتيب…")</p>
+                        }
+                        @if (!string.IsNullOrEmpty(reorderError))
+                        {
+                            <p class="mt-1 text-xs font-bold text-rose-700">@reorderError</p>
+                        }
+                    </details>
+                }
+                @ReintegratedBanner(doc, isAr)
+                <div class="bg-slate-200 p-2 sm:p-4 overflow-x-auto">
+                    <div @ref="documentRoot" class="document-preview-zoom" style="@zoomStyle">
+                        <C12OfficialDocument Document="doc" Organization="Organization" Items="orderedItems" CopyCount="copyCount"
+                                             ShowStockBalance="showStockBalance" BoldItems="boldItems" />
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+    else if (doc.Type == "C7")
+    {
+        <div class="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-start justify-center p-2 overflow-y-auto c11-modal-shell">
+            <div class="bg-white rounded-2xl w-full max-w-[98vw] shadow-2xl border border-slate-300 my-2 overflow-hidden">
+                <div class="bg-[#0f2744] text-white px-4 py-3 flex flex-wrap items-center justify-between gap-3 no-print">
+                    <div class="flex items-center gap-2 font-bold text-sm">
+                        <Icon Name="FileText" Class="h-5 w-5 text-sky-400" />
+                        <span>معاينة النموذج الرسمي C7 (713-201) — ثلاث نسخ</span>
+                        <span class="font-mono text-xs bg-slate-800 px-2 py-0.5 rounded text-slate-300" dir="ltr">@DocumentView.FormatNumber(doc.Number)</span>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        @ZoomControls(isAr)
+                        @FontControls(isAr)
+                        @BoldToggle(isAr ? "جعل تسمية العتاد وكمياته وأرقامه التسلسلية بخط عريض" : "Mettre en gras les désignations, quantités et numéros de série du matériel")
+                        <button type="button" @onclick="PrintAsync"
+                                class="flex items-center gap-1.5 px-4 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold">
+                            <Icon Name="Printer" Class="h-4 w-4" />
+                            <span>طباعة النسخ الثلاث</span>
+                        </button>
+                        <button type="button" @onclick="OnClose" class="p-1.5 text-slate-300 hover:text-white rounded-lg hover:bg-slate-800" aria-label="إغلاق المعاينة">
+                            <Icon Name="X" Class="h-5 w-5" />
+                        </button>
+                    </div>
+                </div>
+                @ReintegratedBanner(doc, isAr)
+                <div class="bg-slate-200 p-2 sm:p-4 overflow-x-auto">
+                    <div @ref="documentRoot" class="document-preview-zoom" style="@zoomStyle">
+                        <C7OfficialDocument Document="doc" Organization="Organization" BoldItems="boldItems" />
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+    else if (doc.Type == "C11")
+    {
+        <div class="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-start justify-center p-2 overflow-y-auto c11-modal-shell">
+            <div class="bg-white rounded-2xl w-full max-w-[98vw] shadow-2xl border border-slate-300 my-2 overflow-hidden">
+                <div class="bg-[#0f2744] text-white px-4 py-3 flex flex-wrap items-center justify-between gap-3 no-print">
+                    <div class="flex items-center gap-2 font-bold text-sm">
+                        <Icon Name="FileText" Class="h-5 w-5 text-amber-400" />
+                        <span>معاينة النموذج الرسمي C11 — ثلاث صفحات</span>
+                        <span class="font-mono text-xs bg-slate-800 px-2 py-0.5 rounded text-slate-300" dir="ltr">@DocumentView.FormatNumber(doc.Number)</span>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        @ZoomControls(isAr)
+                        @FontControls(isAr)
+                        <button type="button" @onclick="PrintAsync"
+                                class="flex items-center gap-1.5 px-4 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold">
+                            <Icon Name="Printer" Class="h-4 w-4" />
+                            <span>طباعة الصفحات الثلاث</span>
+                        </button>
+                        <button type="button" @onclick="OnClose" class="p-1.5 text-slate-300 hover:text-white rounded-lg hover:bg-slate-800" aria-label="إغلاق المعاينة">
+                            <Icon Name="X" Class="h-5 w-5" />
+                        </button>
+                    </div>
+                </div>
+                <div class="bg-slate-200 p-2 sm:p-4 overflow-x-auto">
+                    <div @ref="documentRoot" class="document-preview-zoom" style="@zoomStyle">
+                        <C11OfficialDocument Document="doc" Organization="Organization" />
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+    else
+    {
+        <div class="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+            <div class="bg-white rounded-2xl max-w-4xl w-full shadow-2xl border border-slate-300 my-auto overflow-hidden">
+                @* Barre d'outils (masquée à l'impression) *@
+                <div class="bg-[#0f2744] text-white px-6 py-3 flex items-center justify-between no-print">
+                    <div class="flex items-center space-x-2 space-x-reverse">
+                        <Icon Name="FileText" Class="h-5 w-5 text-emerald-400" />
+                        <span class="font-bold text-sm">معاينة النموذج الرسمي للسند المحاسبي</span>
+                        <span class="font-mono text-xs bg-slate-800 px-2 py-0.5 rounded text-slate-300">@DocumentView.FormatNumber(doc.Number)</span>
+                    </div>
+                    <div class="flex items-center space-x-2 space-x-reverse">
+                        @FontControls(isAr)
+                        <button type="button" @onclick="PrintAsync"
+                                class="flex items-center space-x-1.5 space-x-reverse px-4 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold transition-all shadow-sm">
+                            <Icon Name="Printer" Class="h-4 w-4" />
+                            <span>طباعة السند</span>
+                        </button>
+                        <button type="button" @onclick="OnClose" class="p-1.5 text-slate-300 hover:text-white rounded-lg hover:bg-slate-800 transition-colors">
+                            <Icon Name="X" Class="h-5 w-5" />
+                        </button>
+                    </div>
+                </div>
+                @GenericDocument(doc)
+            </div>
+        </div>
+    }
+}
+
+@code {
+    [Parameter] public DocumentRow? Document { get; set; }
+    [Parameter] public OrganizationProfileDto? Organization { get; set; }
+    [Parameter] public bool CanReorder { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback<DocumentRow> OnCreateRestitution { get; set; }
+    [Parameter] public EventCallback<IReadOnlyList<DocumentItem>> OnReordered { get; set; }
+
+    private ElementReference documentRoot;
+    private string? loadedId;
+    private int copyCount = 1;
+    private bool showStockBalance;
+    private int zoom = 100;
+    private int fontSize = 100;
+    private bool boldItems;
+    private List<DocumentItem> orderedItems = [];
+    private string reorderError = "";
+    private bool savingOrder;
+    private int? draggedIndex;
+    private bool printPending;
+
+    protected override void OnParametersSet()
+    {
+        if (Document is not null && Document.Id != loadedId)
+        {
+            loadedId = Document.Id;
+            orderedItems = Document.Items.ToList();
+            copyCount = 1;
+            reorderError = "";
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (Document is null) return;
+        try
+        {
+            // Mise à l'échelle du texte (useDocumentFontScale) : le papier, les colonnes et les cadres gardent leurs dimensions.
+            await JS.InvokeVoidAsync("gemi.scaleDocumentFont", documentRoot, fontSize);
+            if (printPending)
+            {
+                printPending = false;
+                await JS.InvokeVoidAsync("gemi.printAfterLayout");
+            }
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+        catch (InvalidOperationException)
+        {
+            // Prérendu : pas encore de connexion JavaScript.
+        }
+    }
+
+    private void PrintC12(int copies)
+    {
+        copyCount = copies;
+        printPending = true;
+    }
+
+    private void PrintAsync() => printPending = true;
+
+    private async Task CreateRestitutionAsync()
+    {
+        var doc = Document!;
+        await OnClose.InvokeAsync();
+        await OnCreateRestitution.InvokeAsync(doc);
+    }
+
+    private async Task DropAsync(int index)
+    {
+        var from = draggedIndex;
+        draggedIndex = null;
+        if (from is not null) await MoveLineAsync(from.Value, index);
+    }
+
+    private async Task MoveLineAsync(int from, int to)
+    {
+        if (savingOrder || from == to || to < 0 || to >= orderedItems.Count) return;
+        var previous = orderedItems;
+        var next = orderedItems.ToList();
+        var moved = next[from];
+        next.RemoveAt(from);
+        next.Insert(to, moved);
+        orderedItems = next;
+        savingOrder = true;
+        reorderError = "";
+        try
+        {
+            await Dispatcher.SendAsync(new ReorderC12LinesCommand(Document!.Id, next.Select(i => i.Id).ToList()));
+            await OnReordered.InvokeAsync(next);
+        }
+        catch (Exception ex)
+        {
+            orderedItems = previous;
+            reorderError = ex is BusinessRuleException ? ex.Message : "Erreur lors de l’enregistrement";
+        }
+        finally
+        {
+            savingOrder = false;
+        }
+    }
+
+    private RenderFragment ZoomControls(bool isAr) => __builder =>
+    {
+        <div class="flex items-center gap-1 rounded-lg border border-slate-600 bg-slate-800 px-1 no-print" role="group" aria-label="@(isAr ? "تكبير المعاينة" : "Zoom de la prévisualisation")">
+            <button type="button" @onclick="() => zoom = Math.Max(50, zoom - 10)" disabled="@(zoom <= 50)" class="rounded p-1.5 hover:bg-slate-700 disabled:opacity-40" aria-label="@(isAr ? "تصغير" : "Zoom arrière")"><Icon Name="ZoomOut" Class="h-4 w-4" /></button>
+            <button type="button" @onclick="() => zoom = 100" class="min-w-12 text-xs font-bold hover:text-sky-300" aria-label="@(isAr ? "الحجم الأصلي" : "Taille réelle")">@(zoom)%</button>
+            <button type="button" @onclick="() => zoom = Math.Min(200, zoom + 10)" disabled="@(zoom >= 200)" class="rounded p-1.5 hover:bg-slate-700 disabled:opacity-40" aria-label="@(isAr ? "تكبير" : "Zoom avant")"><Icon Name="ZoomIn" Class="h-4 w-4" /></button>
+        </div>
+    };
+
+    private RenderFragment FontControls(bool isAr) => __builder =>
+    {
+        <div class="flex items-center gap-1 rounded-lg border border-slate-600 bg-slate-800 px-1 no-print" role="group" aria-label="@(isAr ? "حجم خط الوثيقة" : "Taille du texte du document")">
+            <span class="px-1 text-[10px] font-bold text-slate-300">@(isAr ? "الخط" : "Texte")</span>
+            <button type="button" @onclick="() => fontSize = Math.Max(75, fontSize - 5)" disabled="@(fontSize <= 75)" class="rounded p-1.5 text-xs font-bold hover:bg-slate-700 disabled:opacity-40" aria-label="@(isAr ? "تصغير الخط" : "Réduire le texte")">A−</button>
+            <button type="button" @onclick="() => fontSize = 100" class="min-w-10 text-xs font-bold hover:text-sky-300" aria-label="@(isAr ? "حجم الخط الأصلي" : "Taille du texte initiale")">@(fontSize)%</button>
+            <button type="button" @onclick="() => fontSize = Math.Min(125, fontSize + 5)" disabled="@(fontSize >= 125)" class="rounded p-1.5 text-xs font-bold hover:bg-slate-700 disabled:opacity-40" aria-label="@(isAr ? "تكبير الخط" : "Agrandir le texte")">A+</button>
+        </div>
+    };
+
+    private RenderFragment BoldToggle(string title) => __builder =>
+    {
+        <button type="button" @onclick="() => boldItems = !boldItems" aria-pressed="@(boldItems ? "true" : "false")"
+                class="@($"rounded-lg border px-3 py-1.5 text-[10px] font-bold transition-colors {(boldItems ? "border-amber-300 bg-amber-400 text-slate-950" : "border-slate-600 bg-slate-800 text-slate-200 hover:bg-slate-700")}")"
+                title="@title">
+            @(L.IsAr ? "التسمية والكمية عريض" : "Articles + Qté en gras")
+        </button>
+    };
+
+    private static RenderFragment ReintegratedBanner(DocumentRow doc, bool isAr) => __builder =>
+    {
+        if (doc.ReintegrationInfo is { IsFullyReintegrated: true } info)
+        {
+            var numbers = info.ReintegrationNumbers.Count > 0 ? string.Join(isAr ? "، " : ", ", info.ReintegrationNumbers) : "C12R";
+            <div class="bg-amber-100 border-b border-amber-300 px-4 py-2.5 flex items-center justify-between text-amber-950 text-xs font-bold no-print gap-3">
+                <div class="flex items-center gap-2">
+                    <Icon Name="AlertTriangle" Class="h-4 w-4 text-amber-700 shrink-0" />
+                    <span>
+                        @(isAr
+                            ? $"تنبيه: هذا السند غير ساري المفعول (منتهي / مُسترجع) — تم استرجاع كامل العتاد بموجب سند الاسترجاع ({numbers})."
+                            : $"Attention : Ce document n'est plus valable (caduc / réintégré) — Tout le matériel a été réintégré selon le bon ({numbers}).")
+                    </span>
+                </div>
+                <span class="px-2.5 py-1 rounded bg-amber-200 text-amber-900 text-[11px] font-black uppercase tracking-wide border border-amber-300 shrink-0">
+                    @(isAr ? "مُسترجع كلياً" : "Totalement réintégré")
+                </span>
+            </div>
+        }
+    };
+
+    private static string DocTypeName(string type) => type switch
+    {
+        "C11" => "سند خروج (المصلحة الممونة) / إدخال إلى المخزن (C11)",
+        "C12" => "سند توزيع وإرجاع داخلي للعتاد والمستهلكات (C12)",
+        "C7" => "سند إيداع واسترجاع من التصليح والصيانة (C7)",
+        _ => $"وثيقة محاسبية ({type})",
+    };
+
+    private static string AccountingNotice(string type) => type switch
+    {
+        "C11" => "حركة خارجية ودخول للمخزن: يؤثر هذا السند وجوباً في بطاقة محاسبة العتاد C1.",
+        "C12" => "حركة داخلية: يغير هذا السند الوحدة أو الفرد الحائز وبطاقة U1 وسجل C1.",
+        "C7" => "صيانة دورية: يبرر هذا السند غياب العتاد المؤقت للتصليح دون حذفه من سجلات الجرد.",
+        _ => "",
+    };
+
+    /// <summary>Modèle générique pour un type sans formulaire officiel dédié.</summary>
+    private RenderFragment GenericDocument(DocumentRow doc) => __builder =>
+    {
+        <div @ref="documentRoot" class="p-8 sm:p-12 text-slate-900 bg-white" id="official-document-print">
+            <div class="text-center space-y-1 pb-4 border-b-2 border-slate-900">
+                <p class="font-bold text-sm tracking-wide">الجمهورية الجزائرية الديمقراطية الشعبية</p>
+                <p class="font-bold text-xs">وزارة الدفاع الوطني</p>
+                <p class="font-bold text-xs">أركان الجيش الوطني الشعبي</p>
+                <p class="font-black text-sm text-slate-900">@(DocumentView.First(Organization?.InstitutionName) ?? "المدرسة العليا الحربية")</p>
+                <p class="text-xs font-bold text-slate-700">@(DocumentView.First(Organization?.ManagingService) ?? "مصلحة منظومات الإعلام الآلي والاتصال")</p>
+            </div>
+            <div class="my-6 p-4 rounded-xl border-2 border-slate-800 bg-slate-50 flex flex-col sm:flex-row items-center justify-between gap-4">
+                <div>
+                    <span class="text-[11px] font-bold text-slate-500 uppercase tracking-widest block">النموذج الرسمي المعتمد (التعليمة 75300)</span>
+                    <h2 class="text-lg font-black text-slate-900 mt-0.5">@DocTypeName(doc.Type)</h2>
+                    <p class="text-xs text-slate-600 mt-1 font-medium">@(DocumentView.First(doc.Title) ?? "سند تسيير ومحاسبة العتاد")</p>
+                </div>
+                <div class="text-center sm:text-left font-mono border-r-2 sm:border-r-0 sm:border-l-2 border-slate-300 pr-4 sm:pr-0 sm:pl-4">
+                    <div class="text-xs text-slate-500 font-bold">رقم السند المحاسبي:</div>
+                    <div class="text-xl font-black text-slate-900 tracking-wider">@DocumentView.FormatNumber(doc.Number)</div>
+                    <div class="text-xs text-slate-600 mt-1">تاريخ الإصدار: @DocumentView.Date(doc.IssuedAt)</div>
+                </div>
+            </div>
+            <div class="grid grid-cols-2 gap-4 mb-6 text-xs">
+                <div class="p-3 rounded-lg border border-slate-300 bg-white">
+                    <span class="font-bold text-slate-500 block mb-1">الجهة / الوحدة الصادرة (المسلّمة):</span>
+                    <span class="font-bold text-slate-900 text-sm">@(DocumentView.First(doc.SourceUnitName, Organization?.UnitName) ?? "القيادة العامة")</span>
+                </div>
+                <div class="p-3 rounded-lg border border-slate-300 bg-white">
+                    <span class="font-bold text-slate-500 block mb-1">الجهة / الوحدة المستقبلة (الحائزة):</span>
+                    <span class="font-bold text-slate-900 text-sm">@(DocumentView.First(doc.TargetUnitName) ?? "مصلحة العتاد والتجهيز")</span>
+                </div>
+            </div>
+            <div class="overflow-x-auto rounded-lg border border-slate-400 mb-6">
+                <table class="w-full text-right text-xs">
+                    <thead class="bg-slate-100 text-slate-900 font-black border-b border-slate-400">
+                        <tr>
+                            <th class="py-2.5 px-3 w-12 text-center">الرقم</th>
+                            <th class="py-2.5 px-3">رقم الجرد (C1)</th>
+                            <th class="py-2.5 px-3">تعيين العتاد ومواصفاته الفنية</th>
+                            <th class="py-2.5 px-3">العلامة والنموذج</th>
+                            <th class="py-2.5 px-3">الرقم التسلسلي</th>
+                            <th class="py-2.5 px-3 text-center w-16">الكمية</th>
+                            <th class="py-2.5 px-3">ملاحظات الحالة</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-300">
+                        @if (doc.Items.Count > 0)
+                        {
+                            @for (var i = 0; i < doc.Items.Count; i++)
+                            {
+                                var it = doc.Items[i];
+                                <tr>
+                                    <td class="py-2 px-3 text-center font-mono font-bold">@(i + 1)</td>
+                                    <td class="py-2 px-3 font-mono font-bold text-slate-900">@(DocumentView.First(it.RegistrationNumber) ?? "—")</td>
+                                    <td class="py-2 px-3 font-semibold">@(DocumentView.First(it.Nomenclature) ?? "—")</td>
+                                    <td class="py-2 px-3 font-mono">@(it.Brand ?? "") @(it.Model ?? "")</td>
+                                    <td class="py-2 px-3 font-mono">@(DocumentView.First(it.SerialNumber) ?? "—")</td>
+                                    <td class="py-2 px-3 text-center font-bold">@DocumentView.Num(it.QuantityRequested ?? it.QuantityDelivered ?? 1)</td>
+                                    <td class="py-2 px-3 text-slate-600">@(doc.Type == "C7" ? "قيد التصليح" : "وظيفي")</td>
+                                </tr>
+                            }
+                        }
+                        else
+                        {
+                            <tr>
+                                <td class="py-2 px-3 text-center font-mono font-bold">1</td>
+                                <td class="py-2 px-3 font-mono font-bold text-slate-900">—</td>
+                                <td class="py-2 px-3 font-semibold">@doc.Title</td>
+                                <td class="py-2 px-3 font-mono">—</td>
+                                <td class="py-2 px-3 font-mono">—</td>
+                                <td class="py-2 px-3 text-center font-bold">1</td>
+                                <td class="py-2 px-3 text-slate-600">مطابق للمواصفات</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-[10px] text-slate-600 mb-8 leading-relaxed">
+                <b>ملاحظة نظامية:</b> @AccountingNotice(doc.Type)
+            </div>
+            <div class="grid grid-cols-3 gap-6 pt-4 border-t-2 border-slate-900 text-center text-xs">
+                @(SignatureBox("تأشيرة المحاسب المسلّم", "Le Comptable Remettant", doc.RemittingAccountantId, (object?)doc.RemittingValidatedAt ?? doc.IssuedAt, "(خاتم وإمضاء المسلّم)"))
+                @(SignatureBox("تأشيرة المحاسب المستلم", "Le Comptable Receveur", doc.ReceivingAccountantId, (object?)doc.ReceivingValidatedAt ?? doc.IssuedAt, "(خاتم وإمضاء المستلم)"))
+                <div class="space-y-12">
+                    <div>
+                        <p class="font-bold text-slate-700">اعتماد قائد المصلحة / الأمر بالصرف</p>
+                        <p class="text-[10px] text-slate-500">Le Chef de Service / Ordonnateur</p>
+                    </div>
+                    <div class="h-16 flex items-center justify-center font-bold text-slate-400 border border-dashed border-slate-300 rounded-lg">
+                        <span>(الخاتم الرسمي والإمضاء)</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    };
+
+    private static RenderFragment SignatureBox(string titleAr, string titleFr, string? accountantId, object? date, string placeholder) => __builder =>
+    {
+        <div class="space-y-12">
+            <div>
+                <p class="font-bold text-slate-700">@titleAr</p>
+                <p class="text-[10px] text-slate-500">@titleFr</p>
+            </div>
+            <div class="h-16 flex items-center justify-center font-bold text-slate-400 border border-dashed border-slate-300 rounded-lg">
+                @if (!string.IsNullOrEmpty(accountantId))
+                {
+                    <span class="text-emerald-700 text-xs flex items-center space-x-1 space-x-reverse font-bold">
+                        <Icon Name="CheckCircle2" Class="h-4 w-4" />
+                        <span>مؤشر رسمياً: @DocumentView.Date(date)</span>
+                    </span>
+                }
+                else
+                {
+                    <span>@placeholder</span>
+                }
+            </div>
+        </div>
+    };
+}

@@ -1,0 +1,66 @@
+@* Fenêtre d'une étape du dossier (fonction StepModal de app/maintenance/page.jsx). *@
+@using GEMI.Modules.Maintenance.Core.Features.Cases
+
+<MaintenanceModal Title="@Title" OnClose="OnClose"
+                  Subtitle="@($"{CaseRow.Designation} · {CaseRow.InventoryNumber} · {L.Tr("Bon de dépôt N°", "وصل الإيداع رقم")} {CaseRow.DepositNumber}")">
+    <ChildContent>
+        <p class="rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm font-semibold text-slate-700">@Subtitle</p>
+        @foreach (var field in Fields)
+        {
+            var name = field.Name;
+            if (field.Type == "checkbox")
+            {
+                <label @key="name" class="flex items-center gap-2 text-sm font-bold text-slate-800">
+                    <input type="checkbox" checked="@form.Validated" @onchange="e => form.Validated = e.Value is true" class="h-4 w-4" />@field.Label
+                </label>
+            }
+            else
+            {
+                <label @key="name" class="block">
+                    <span class="@MaintenanceModal.LabelClass">@field.Label</span>
+                    @if (field.Type == "textarea")
+                    {
+                        <textarea rows="3" value="@CaseFormFields.Get(form, name)" @oninput="e => CaseFormFields.Set(form, name, e.Value?.ToString() ?? string.Empty)"
+                                  class="@MaintenanceModal.FieldClass"></textarea>
+                    }
+                    else
+                    {
+                        <input type="@field.Type" value="@CaseFormFields.Get(form, name)" @oninput="e => CaseFormFields.Set(form, name, e.Value?.ToString() ?? string.Empty)"
+                               class="@MaintenanceModal.FieldClass" />
+                    }
+                </label>
+            }
+        }
+    </ChildContent>
+    <Footer>
+        <button type="button" @onclick="OnClose" class="rounded-xl border border-slate-300 px-4 py-2 text-sm font-bold">@L.Tr("Annuler", "إلغاء")</button>
+        <button type="button" disabled="@Saving" @onclick="() => OnSubmit.InvokeAsync(form)"
+                class="rounded-xl px-5 py-2 text-sm font-black text-white disabled:opacity-50 @(Danger ? "bg-rose-700 hover:bg-rose-800" : "bg-teal-700 hover:bg-teal-800")">
+            @(Saving ? L.Tr("Enregistrement...", "جاري الحفظ...") : SubmitLabel)
+        </button>
+    </Footer>
+</MaintenanceModal>
+
+@code {
+    [Parameter, EditorRequired] public MaintenanceCaseRow CaseRow { get; set; } = default!;
+    [Parameter] public string Title { get; set; } = "";
+    [Parameter] public string Subtitle { get; set; } = "";
+    [Parameter] public IReadOnlyList<StepField> Fields { get; set; } = [];
+    [Parameter] public string SubmitLabel { get; set; } = "";
+    [Parameter] public bool Danger { get; set; }
+    [Parameter] public bool Saving { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback<CaseForm> OnSubmit { get; set; }
+
+    private CaseForm form = new();
+
+    protected override void OnInitialized()
+    {
+        // Les dates prennent la date du jour, les autres champs sont vides.
+        var today = DateTime.UtcNow.ToString("yyyy-MM-dd");
+        foreach (var field in Fields)
+        {
+            if (field.Type == "date") CaseFormFields.Set(form, field.Name, today);
+        }
+    }
+}

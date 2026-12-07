@@ -1,0 +1,18 @@
+@* Fenêtre des formulaires de la page Consommables (fonction Modal de app/consumables/page.jsx). *@
+<div class="fixed inset-0 z-50 bg-slate-950/50 p-4 flex items-center justify-center backdrop-blur-xs">
+    <div class="w-[85vw] max-w-[1100px] max-h-[92vh] overflow-y-auto rounded-2xl bg-white shadow-2xl border border-slate-200">
+        <div class="sticky top-0 bg-white border-b border-slate-200 p-4 flex items-center justify-between z-10">
+            <h2 class="font-black text-slate-800 text-base">@Title</h2>
+            <button type="button" @onclick="OnClose" class="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 hover:text-slate-800 transition-colors">
+                <Icon Name="X" Class="h-5 w-5" />
+            </button>
+        </div>
+        <div class="p-5">@ChildContent</div>
+    </div>
+</div>
+
+@code {
+    [Parameter] public string Title { get; set; } = "";
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

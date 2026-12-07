@@ -1,0 +1,3 @@
+@using GEMI.Modules.Acquisitions.Web.Components
+@{ ViewData["Title"] = L.Tr("Acquisitions", "تحقيق العتاد والمستهلكات"); }
+<component type="typeof(AcquisitionsPage)" render-mode="ServerPrerendered" param-Tab="@((string?)ViewBag.Tab)" />

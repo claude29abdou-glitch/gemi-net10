@@ -1,0 +1,11 @@
+@using GEMI.Modules.Identite.Web.Components
+@{ ViewData["Title"] = L.Tr("Utilisateurs, Sécurité & Audit", "المستخدمون، الأمان وسجل التدقيق"); }
+@* Écran Administration (ex-app/administration/page.jsx) : composant Blazor ; le mot de passe reste un formulaire serveur. *@
+<component type="typeof(AdministrationPage)" render-mode="ServerPrerendered"
+           param-ForcePasswordChange="@((bool)ViewBag.ForcePasswordChange)"
+           param-HasPassword="@((bool)ViewBag.HasPassword)"
+           param-IsAdmin="@((bool)ViewBag.IsAdmin)"
+           param-Tab="@((string?)ViewBag.Tab)"
+           param-AntiforgeryToken="@((string?)ViewBag.AntiforgeryToken)"
+           param-PasswordError="@((string?)ViewBag.PasswordError)"
+           param-PasswordChanged="@((bool)ViewBag.PasswordChanged)" />

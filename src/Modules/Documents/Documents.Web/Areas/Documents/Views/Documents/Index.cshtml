@@ -1,0 +1,10 @@
+@using GEMI.Modules.Documents.Web.Components
+@{ ViewData["Title"] = L.T("documents.title"); }
+<component type="typeof(DocumentsPage)" render-mode="ServerPrerendered"
+           param-InitialType="@((string?)ViewBag.Type)"
+           param-DocId="@((string?)ViewBag.DocId)"
+           param-RequestedAction="@((string?)ViewBag.Action)"
+           param-Scope="@((string?)ViewBag.Scope)"
+           param-CategoryId="@((string?)ViewBag.CategoryId)"
+           param-CategoryLabel="@((string?)ViewBag.CategoryLabel)"
+           param-Kind="@((string?)ViewBag.Kind)" />

@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+  <PropertyGroup>
+    <RootNamespace>GEMI.SharedUI</RootNamespace>
+    <AssemblyName>GEMI.SharedUI</AssemblyName>
+    <AddRazorSupportForMvc>true</AddRazorSupportForMvc>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Resources\translations.json" LogicalName="GEMI.translations.json" />
+    <EmbeddedResource Include="Resources\icons.json" LogicalName="GEMI.icons.json" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\GEMI.SharedKernel\GEMI.SharedKernel.csproj" />
+  </ItemGroup>
+</Project>

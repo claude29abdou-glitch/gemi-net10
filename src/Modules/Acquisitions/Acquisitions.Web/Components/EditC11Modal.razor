@@ -1,0 +1,91 @@
+@* Modification du C11 : numéro, date, notes et lignes attendues (EditC11Modal). *@
+@using GEMI.Modules.Acquisitions.Core.Features.Orders
+
+<AcqModal OnClose="OnClose" Title="@L.Tr("Modifier le سند C11", "تعديل سند C11")"
+          Subtitle="@(L.Tr($"Étape 2 · O.M N° {Order.ReferenceNumber}", $"المرحلة 2 · أمر التحرك رقم {Order.ReferenceNumber}"))">
+    <Footer>
+        <button type="button" @onclick="OnClose" class="rounded-xl border border-slate-300 px-4 py-2 text-sm font-bold">@L.Tr("Annuler", "إلغاء")</button>
+        <button type="button" disabled="@(Saving || string.IsNullOrEmpty(form.DocumentDate))" @onclick="Submit" class="inline-flex items-center gap-2 rounded-xl bg-blue-700 px-5 py-2 text-sm font-black text-white disabled:opacity-50">
+            <Icon Name="Save" Class="h-4 w-4" />@(Saving ? L.Tr("Enregistrement...", "جاري الحفظ...") : L.Tr("Enregistrer les modifications", "حفظ التعديلات"))
+        </button>
+    </Footer>
+    <ChildContent>
+        <div class="space-y-4">
+            <div class="grid gap-4 sm:grid-cols-2">
+                <label>
+                    <span class="@AcqUi.LabelClass">@L.Tr("N° سند C11", "رقم سند C11") *</span>
+                    <input dir="ltr" @bind="form.DocumentNumber" placeholder="01/2026" class="@AcqUi.FieldClass font-mono" />
+                </label>
+                <label>
+                    <span class="@AcqUi.LabelClass">@L.Tr("Date du C11", "تاريخ سند C11") *</span>
+                    <input type="date" value="@form.DocumentDate" @onchange="e => form.DocumentDate = e.Value?.ToString() ?? string.Empty" class="@AcqUi.FieldClass" />
+                </label>
+                <label class="sm:col-span-2">
+                    <span class="@AcqUi.LabelClass">@L.Tr("Observations / Notes", "ملاحظات")</span>
+                    <input @bind="form.Notes" class="@AcqUi.FieldClass" />
+                </label>
+            </div>
+            <div class="rounded-xl border border-blue-200 p-3">
+                <div class="mb-2 flex items-center justify-between">
+                    <b class="text-sm">@L.Tr("Articles attendus du C11", "المواد المنتظرة في سند C11")</b>
+                    <button type="button" @onclick="() => lines.Add(new LineRow())" class="rounded-lg border px-2 py-1 text-xs font-bold">+ @L.Tr("Article", "مادة")</button>
+                </div>
+                @foreach (var line in lines)
+                {
+                    var row = line;
+                    <div @key="row.Key" class="mb-2 flex items-center gap-2">
+                        <input @bind="row.Designation" class="@AcqUi.FieldClass flex-1" />
+                        <input type="number" min="@AcqUi.Qty(row.QuantityReceived)" @bind="row.Quantity" class="@AcqUi.FieldClass w-24" />
+                        <button type="button" disabled="@(row.QuantityReceived > 0)" @onclick="() => lines.Remove(row)" class="rounded-lg p-2 text-rose-700 disabled:opacity-30"
+                                title="@L.Tr("Retirer la ligne non reçue", "حذف السطر غير المستلم")"><Icon Name="Trash2" Class="h-4 w-4" /></button>
+                    </div>
+                }
+            </div>
+            <div class="rounded-xl border border-blue-200 bg-blue-50/70 p-3 text-xs font-semibold text-blue-900">
+                @L.Tr("La mise à jour du C11 actualise immédiatement les documents comptables et l’impression officielle.", "تحديث بيانات سند C11 ينعكس فوراً على السجلات المحاسبية والطباعة الرسمية للسند.")
+            </div>
+        </div>
+    </ChildContent>
+</AcqModal>
+
+@code {
+    [Parameter, EditorRequired] public AcquisitionOrderRow Order { get; set; } = default!;
+    [Parameter] public bool Saving { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback<C11EditForm> OnSubmit { get; set; }
+
+    private sealed class LineRow
+    {
+        public string Key { get; } = AcqUi.NewKey();
+        public string? Id { get; set; }
+        public string Designation { get; set; } = "";
+        public decimal Quantity { get; set; } = 1;
+        public decimal QuantityReceived { get; set; }
+    }
+
+    private C11EditForm form = new();
+    private List<LineRow> lines = [];
+    private bool initialized;
+
+    protected override void OnParametersSet()
+    {
+        if (initialized) return;
+        initialized = true;
+        form = new C11EditForm
+        {
+            DocumentNumber = Order.C11Number ?? "",
+            DocumentDate = AcqUi.DateInput(Order.C11Date) is { Length: > 0 } date ? date : AcqUi.Today(),
+            Notes = Order.Notes ?? "",
+        };
+        lines = Order.Lines.Select(l => new LineRow
+        {
+            Id = l.Id, Designation = l.Designation, Quantity = Math.Max(l.Quantity, l.QuantityReceived), QuantityReceived = l.QuantityReceived,
+        }).ToList();
+    }
+
+    private Task Submit()
+    {
+        form.Lines = lines.Select(l => new ExpectedLineForm { Id = l.Id, Designation = l.Designation, Quantity = l.Quantity }).ToList();
+        return OnSubmit.InvokeAsync(form);
+    }
+}

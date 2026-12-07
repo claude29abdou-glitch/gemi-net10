@@ -1,0 +1,23 @@
+bin/
+obj/
+.vs/
+publish/
+*.user
+packages-offline/*.nupkg
+tools/css/node_modules/
+
+tools/_compile-check/
+tools/compile-check.log
+tools/css-build.log
+
+# Données réelles et sorties (jamais dans le dépôt)
+data/
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+*.log
+diagnostic.txt
+publish/
+packages-offline/
+_transfert_claude/

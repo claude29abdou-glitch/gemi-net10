@@ -1,0 +1,634 @@
+@* Bordereau de distribution interne C12 : matériel (lot complet ou partiel) et consommables (ex-showC12Modal de app/equipment/page.jsx). *@
+@using GEMI.Modules.Equipements.Core.Features.Distribution
+@using GEMI.Modules.Equipements.Core.Features.Registry
+@using GEMI.SharedKernel.Catalog
+@inject IDispatcher Dispatcher
+
+<div class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl w-[90vw] max-w-[1100px] p-6 shadow-2xl border border-slate-200 max-h-[92vh] overflow-y-auto">
+        <div class="flex items-center justify-between pb-3 border-b border-slate-200 mb-4">
+            <div class="flex items-center space-x-2 space-x-reverse">
+                <Icon Name="ArrowRightLeft" Class="h-6 w-6 text-blue-600" />
+                <div>
+                    <h3 class="text-base font-black text-slate-800">@(isAr ? "سند توزيع وتحويل داخلي (سند C12)" : "Bordereau de distribution interne (C12)")</h3>
+                    <p class="text-xs text-slate-500">@(isAr ? "إضافة وتوزيع العتاد والمستهلكات المتوفرة في المخزن بمرونة تامة" : "Distribution du matériel et consommables disponibles en magasin")</p>
+                </div>
+            </div>
+            <button type="button" @onclick="OnClose" class="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg">
+                <Icon Name="X" Class="h-5 w-5" />
+            </button>
+        </div>
+
+        <form @onsubmit="SubmitAsync" class="space-y-5">
+            @* SECTION 1: SELECTED EQUIPMENT *@
+            <div class="rounded-2xl border border-blue-200 bg-gradient-to-b from-blue-50/60 to-white p-4 sm:p-5 shadow-sm space-y-3">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-blue-100">
+                    <div class="flex items-center gap-2">
+                        <div class="h-7 w-7 rounded-lg bg-blue-600 text-white flex items-center justify-center font-bold">
+                            <Icon Name="Monitor" Class="h-4 w-4" />
+                        </div>
+                        <div>
+                            <h4 class="text-sm font-black text-slate-800">@(isAr ? "العتاد المختار للتوزيع في سند C12" : "Matériel sélectionné pour le C12")</h4>
+                            <p class="text-[11px] text-slate-500">@(isAr ? "أضف العتاد واحداً تلو الآخر بالبحث بالاسم، النوع، أو الرقم التسلسلي S/N" : "Ajoutez le matériel par recherche nom, type ou S/N")</p>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span class="text-xs font-bold px-3 py-1 rounded-full bg-blue-100 text-blue-800 border border-blue-200">
+                            @if (isAr)
+                            {
+                                <text>تم اختيار: <strong class="font-mono text-sm">@selectedEqIds.Count</strong> جهاز</text>
+                            }
+                            else
+                            {
+                                <text>Sélectionné : <strong class="font-mono text-sm">@selectedEqIds.Count</strong> équipement(s)</text>
+                            }
+                        </span>
+                        <span class="text-[11px] text-slate-500">(@(isAr ? "المتوفر بالمخزن" : "En stock") : @AvailableInStockCount)</span>
+                    </div>
+                </div>
+
+                @* SEARCH INPUT BAR WITH LIVE DROPDOWN AUTOCOMPLETE *@
+                <div class="relative">
+                    <div class="relative flex items-center">
+                        <Icon Name="Search" Class="absolute start-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-blue-600 pointer-events-none" />
+                        <input @ref="eqSearchInput" type="search" value="@eqSearch" @oninput="OnEqSearchInput" @onfocus="() => isEqSearchOpen = true"
+                               @onkeydown="OnEqSearchKeyDown" data-enter-no-submit
+                               placeholder="@(isAr ? "ابحث بالنوع، الاسم، الماركة، الرقم التسلسلي S/N أو رقم الجرد... (واضغط Enter للإضافة المباشرة)" : "Recherche par type, nom, marque, S/N ou N° inventaire... (Enter pour ajouter)")"
+                               class="w-full ps-10 pe-24 py-2.5 rounded-xl border-2 border-blue-300 focus:border-blue-600 bg-white text-xs font-semibold text-slate-800 placeholder-slate-400 outline-none transition-all shadow-sm" />
+                        <div class="absolute end-2 flex items-center gap-1.5">
+                            @if (eqSearch.Length > 0)
+                            {
+                                <button type="button" @onclick="ClearEqSearch" class="p-1 text-slate-400 hover:text-slate-600 rounded-lg">
+                                    <Icon Name="X" Class="h-4 w-4" />
+                                </button>
+                            }
+                            <span class="hidden sm:inline-block text-[10px] font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
+                                @(isAr ? "↵ Enter للإضافة" : "↵ Entrée pour ajouter")
+                            </span>
+                        </div>
+                    </div>
+
+                    @* LIVE DROPDOWN RESULTS *@
+                    @if (isEqSearchOpen)
+                    {
+                        var available = FilteredAvailableEquipment();
+                        <div class="fixed inset-0 z-30" @onclick="() => isEqSearchOpen = false"></div>
+                        <div class="absolute start-0 end-0 top-full mt-1.5 z-40 bg-white rounded-xl shadow-2xl border border-blue-200 max-h-72 overflow-y-auto divide-y divide-slate-100">
+                            <div class="p-2 bg-slate-50 text-[11px] font-bold text-slate-500 flex items-center justify-between">
+                                <span>
+                                    @(eqSearch.Length > 0
+                                        ? (isAr ? $"نتائج البحث عن \"{eqSearch}\" ({available.Count})" : $"Résultats pour \"{eqSearch}\" ({available.Count})")
+                                        : (isAr ? "العتاد المتوفر بالمخزن (انقر أو اضغط Enter للإضافة واحداً تلو الآخر)" : "Matériel disponible en magasin"))
+                                </span>
+                                <span class="text-[10px] text-blue-600 font-normal">@(isAr ? "المخزن الداخلي" : "Magasin principal")</span>
+                            </div>
+                            @if (available.Count == 0)
+                            {
+                                <div class="p-6 text-center text-xs text-slate-400">
+                                    @(eqSearch.Length > 0
+                                        ? (isAr ? "لا يوجد عتاد متوفر بالمخزن يطابق هذا البحث (تحقق من الاسم أو الرقم التسلسلي)" : "Aucun matériel disponible correspondant")
+                                        : (isAr ? "لا يوجد عتاد متوفر في المخزن للتوزيع" : "Aucun matériel disponible en magasin"))
+                                </div>
+                            }
+                            else
+                            {
+                                @for (var idx = 0; idx < available.Count; idx++)
+                                {
+                                    var it = available[idx];
+                                    var first = idx == 0 && eqSearch.Length > 0;
+                                    <div @key="it.Id" @onclick="() => AddEquipment(it.Id)"
+                                         class="@($"p-3 flex items-center justify-between gap-3 cursor-pointer hover:bg-blue-50/80 transition-colors {(first ? "bg-blue-50/40" : "")}")">
+                                        <div class="flex items-center gap-3 min-w-0">
+                                            <div class="h-7 w-7 rounded-lg bg-blue-100 text-blue-700 font-mono font-bold text-xs flex items-center justify-center shrink-0">
+                                                @(first ? "↵" : $"#{idx + 1}")
+                                            </div>
+                                            <div class="min-w-0">
+                                                <div class="flex items-center gap-2 flex-wrap">
+                                                    <span class="font-bold text-xs text-slate-900 truncate">@it.Designation</span>
+                                                    @if (!string.IsNullOrEmpty(it.CategoryName))
+                                                    {
+                                                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">@EquipmentView.Category(it, isAr)</span>
+                                                    }
+                                                </div>
+                                                <div class="flex items-center gap-3 text-[11px] text-slate-500 mt-0.5 flex-wrap font-mono">
+                                                    <span class="text-blue-700 font-bold" dir="ltr">@(isAr ? $"رقم الجرد: {it.InventoryNumber}" : $"N° Inv: {it.InventoryNumber}")</span>
+                                                    @if (!string.IsNullOrEmpty(it.SerialNumber))
+                                                    {
+                                                        <span class="text-slate-600" dir="ltr">S/N: @it.SerialNumber</span>
+                                                    }
+                                                    @if (!string.IsNullOrEmpty(it.Brand) || !string.IsNullOrEmpty(it.Model))
+                                                    {
+                                                        <span class="text-slate-400">@EquipmentView.BrandModel(it)</span>
+                                                    }
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <button type="button" @onclick="() => AddEquipment(it.Id)" @onclick:stopPropagation
+                                                class="shrink-0 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-all shadow-sm flex items-center gap-1">
+                                            <Icon Name="Plus" Class="h-3.5 w-3.5" />
+                                            <span>@(isAr ? "إضافة" : "Ajouter")</span>
+                                        </button>
+                                    </div>
+                                }
+                            }
+                        </div>
+                    }
+                </div>
+
+                @* LIST OF SELECTED EQUIPMENT FOR C12 *@
+                @if (selectedEqIds.Count == 0)
+                {
+                    <div class="text-xs text-slate-400 py-6 text-center border-2 border-dashed border-blue-200 rounded-xl bg-blue-50/20">
+                        <Icon Name="Monitor" Class="h-8 w-8 mx-auto text-blue-300 mb-1" />
+                        <p class="font-bold text-slate-600">@(isAr ? "لم تتم إضافة أي عتاد بعد" : "Aucun équipement ajouté")</p>
+                        <p class="text-[11px] text-slate-400 mt-0.5">@(isAr ? "استخدم شريط البحث أعلاه لإضافة العتاد واحداً تلو الآخر حتى اكتمال التوزيع" : "Utilisez la barre de recherche ci-dessus pour insérer le matériel")</p>
+                    </div>
+                }
+                else
+                {
+                    <div class="space-y-2">
+                        <div class="text-[11px] font-bold text-slate-500 flex items-center justify-between px-1">
+                            <span>@(isAr ? "العتاد المدرج في سند C12 (المرقم تسلسلياً):" : "Équipements inscrits dans le C12 :")</span>
+                            <button type="button" @onclick="() => selectedEqIds.Clear()" class="text-rose-600 hover:text-rose-800 text-[10px] underline">
+                                @(isAr ? "إفراغ قائمة العتاد" : "Vider la liste")
+                            </button>
+                        </div>
+                        <div class="max-h-60 overflow-y-auto space-y-1.5 pe-1">
+                            @for (var index = 0; index < selectedEqIds.Count; index++)
+                            {
+                                var eqId = selectedEqIds[index];
+                                var eq = FindEquipment(eqId);
+                                var lineNum = (index + 1).ToString().PadLeft(2, '0');
+                                var comps = Components(eq);
+                                var selectedCompIds = SelectedComponents(eqId, comps);
+                                var isPartial = comps.Count > 0 && selectedCompIds.Count < comps.Count;
+                                <div @key="eqId" class="@($"p-3 rounded-xl bg-white border {(isPartial ? "border-amber-300 ring-2 ring-amber-100" : "border-blue-200 hover:border-blue-300")} shadow-xs text-xs transition-all space-y-2")">
+                                    <div class="flex items-center justify-between">
+                                        <div class="flex items-center gap-3 min-w-0">
+                                            <span class="h-6 w-7 rounded-md bg-blue-50 text-blue-700 font-mono font-black text-xs flex items-center justify-center shrink-0 border border-blue-200">@lineNum</span>
+                                            <div class="min-w-0">
+                                                <div class="flex items-center gap-2 flex-wrap">
+                                                    <span class="font-bold text-slate-900 truncate">@(EquipmentView.First(eq?.Designation) ?? (isAr ? "عتاد" : "Matériel"))</span>
+                                                    @if (!string.IsNullOrEmpty(eq?.CategoryName))
+                                                    {
+                                                        <span class="text-[10px] px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 font-semibold">@EquipmentView.Category(eq, isAr)</span>
+                                                    }
+                                                    @if (!string.IsNullOrEmpty(eq?.ParentLotNumber))
+                                                    {
+                                                        <span class="text-[10px] px-2 py-0.5 rounded-full font-bold bg-blue-100 text-blue-900 border border-blue-300">
+                                                            @(isAr ? $"أصل: Lot {eq.ParentLotNumber}" : $"Origine : Lot {eq.ParentLotNumber}")
+                                                        </span>
+                                                    }
+                                                    @if (comps.Count > 0)
+                                                    {
+                                                        <span class="@($"text-[10px] px-2 py-0.5 rounded-full font-black {(isPartial ? "bg-amber-100 text-amber-900 border border-amber-300" : "bg-teal-100 text-teal-900 border border-teal-300")}")">
+                                                            @(isPartial
+                                                                ? (isAr ? $"اقتطاع وتوزيع جزئي ({selectedCompIds.Count}/{comps.Count})" : $"Distribution partielle ({selectedCompIds.Count}/{comps.Count})")
+                                                                : (isAr ? $"حزمة كاملة (Lot) · {comps.Count} مكوّنات" : $"Lot complet · {comps.Count} composants"))
+                                                        </span>
+                                                    }
+                                                </div>
+                                                <div class="flex items-center gap-3 text-[11px] text-slate-500 font-mono mt-0.5">
+                                                    <span class="font-bold text-blue-800" dir="ltr">@(eq?.InventoryNumber ?? eqId)</span>
+                                                    @if (!string.IsNullOrEmpty(eq?.SerialNumber))
+                                                    {
+                                                        <span class="text-slate-600" dir="ltr">S/N: @eq.SerialNumber</span>
+                                                    }
+                                                    @if (eq is not null && (!string.IsNullOrEmpty(eq.Brand) || !string.IsNullOrEmpty(eq.Model)))
+                                                    {
+                                                        <span class="text-slate-400">@EquipmentView.BrandModel(eq)</span>
+                                                    }
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <button type="button" @onclick="() => RemoveEquipment(eqId)"
+                                                class="text-rose-500 hover:text-rose-700 p-1.5 hover:bg-rose-50 rounded-lg transition-colors shrink-0"
+                                                title="@(isAr ? "إزالة هذا العتاد من السند" : "Retirer du document")">
+                                            <Icon Name="Trash2" Class="h-4 w-4" />
+                                        </button>
+                                    </div>
+
+                                    @* Lot constituent components checklist *@
+                                    @if (comps.Count > 0)
+                                    {
+                                        <div class="pt-2 border-t border-slate-100">
+                                            <div class="flex items-center justify-between mb-1.5 text-[11px]">
+                                                <span class="font-bold text-slate-700 flex items-center gap-1.5">
+                                                    <Icon Name="Cpu" Class="h-3.5 w-3.5 text-teal-700" />
+                                                    @(isAr ? $"مكوّنات الحزمة المعتمدة في C12 ({selectedCompIds.Count} من {comps.Count}):" : $"Composants inclus dans le C12 ({selectedCompIds.Count}/{comps.Count}) :")
+                                                </span>
+                                                <div class="flex items-center gap-2">
+                                                    <button type="button" @onclick="() => SelectAllComponents(eqId)" class="text-teal-700 hover:text-teal-900 font-bold">
+                                                        @(isAr ? "توزيع كامل الحزمة (Lot جملة)" : "Tout inclure (Lot)")
+                                                    </button>
+                                                    <span class="text-slate-300">|</span>
+                                                    <button type="button" @onclick="() => ClearAllComponents(eqId)" class="text-amber-700 hover:text-amber-900 font-bold">
+                                                        @(isAr ? "إلغاء تحديد الكل" : "Désélectionner tout")
+                                                    </button>
+                                                </div>
+                                            </div>
+                                            <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2 bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+                                                @foreach (var comp in comps)
+                                                {
+                                                    var isChecked = selectedCompIds.Contains(comp.Id);
+                                                    var custom = customizations.GetValueOrDefault(comp.Id);
+                                                    var effectiveDesig = EquipmentView.First(custom?.Designation?.Trim()) ?? comp.Designation;
+                                                    var effectiveSerial = custom is not null
+                                                        ? custom.SerialNumber
+                                                        : EquipmentView.First(comp.SerialNumber) ?? (comp.ComponentType == "SYSTEM_UNIT" ? eq?.SerialNumber : null);
+                                                    var effectiveBrand = custom is not null ? custom.Brand : EquipmentView.First(comp.Brand) ?? eq?.Brand;
+                                                    var effectiveModel = custom is not null ? custom.Model : EquipmentView.First(comp.Model) ?? eq?.Model;
+                                                    var effectiveInv = EquipmentView.First(custom?.InventoryNumber?.Trim(), comp.InventoryNumber)
+                                                        ?? $"{eq?.InventoryNumber ?? eqId}/{(comp.SortOrder is > 0 ? comp.SortOrder.Value : 1).ToString().PadLeft(2, '0')}";
+                                                    var brandModel = string.Join(' ', new[] { effectiveBrand, effectiveModel }.Where(v => !string.IsNullOrEmpty(v)));
+                                                    var compId = comp.Id;
+                                                    <div @key="compId" class="@($"p-2.5 rounded-xl text-xs transition-all border flex flex-col justify-between gap-2 {(isChecked ? "bg-white border-teal-300 shadow-2xs" : "bg-slate-100/90 border-slate-200 opacity-80")}")">
+                                                        <div>
+                                                            <div class="flex items-start justify-between gap-1.5 mb-1.5">
+                                                                <label class="flex items-center gap-2 cursor-pointer min-w-0">
+                                                                    <input type="checkbox" checked="@isChecked" @onchange="() => ToggleComponent(eqId, compId)"
+                                                                           class="rounded text-teal-600 focus:ring-teal-500 h-4 w-4 shrink-0" />
+                                                                    <span class="@($"font-black text-xs truncate {(isChecked ? "text-slate-900" : "line-through text-slate-400")}")">@effectiveDesig</span>
+                                                                </label>
+                                                                <div class="flex items-center gap-1 shrink-0">
+                                                                    @if (!string.IsNullOrEmpty(comp.ParentLotNumber) && comp.ParentLotNumber != (eq?.InventoryNumber ?? eqId))
+                                                                    {
+                                                                        <span class="text-[9px] px-1.5 py-0.5 rounded-full bg-blue-100 text-blue-800 font-bold border border-blue-200"
+                                                                              title="@(isAr ? $"أصل المكوّن: مقتطع من {comp.ParentLotNumber}" : $"Origine : {comp.ParentLotNumber}")">
+                                                                            @(isAr ? $"أصل: {comp.ParentLotNumber}" : $"Origine : {comp.ParentLotNumber}")
+                                                                        </span>
+                                                                    }
+                                                                    @if (custom is not null)
+                                                                    {
+                                                                        <span class="text-[9px] px-1.5 py-0.5 rounded-full bg-purple-100 text-purple-800 font-bold border border-purple-200">@(isAr ? "مُعدّل" : "Modifié")</span>
+                                                                    }
+                                                                    @if (!isChecked)
+                                                                    {
+                                                                        <span class="text-[9px] px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold border border-amber-200">@(isAr ? "يُقتطع للمخزن" : "Reste au magasin")</span>
+                                                                    }
+                                                                    else
+                                                                    {
+                                                                        <span class="text-[9px] px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold border border-emerald-200">@(isAr ? "في C12" : "Inclus")</span>
+                                                                    }
+                                                                </div>
+                                                            </div>
+
+                                                            @if (brandModel.Length > 0)
+                                                            {
+                                                                <span class="block text-[10px] text-slate-500 font-medium truncate mb-1.5">@brandModel</span>
+                                                            }
+
+                                                            @* Individual Inventory Number & Serial Number *@
+                                                            <div class="space-y-1 font-mono text-[10px]">
+                                                                <div class="flex items-center justify-between bg-blue-50 px-2 py-0.5 rounded border border-blue-200/70">
+                                                                    <span class="text-blue-700 font-sans font-bold text-[9px]">@(isAr ? "رقم الجرد الخاص:" : "N° Inv individuel :")</span>
+                                                                    <span class="font-bold text-blue-900" dir="ltr">@effectiveInv</span>
+                                                                </div>
+                                                                <div class="flex items-center justify-between bg-amber-50 px-2 py-0.5 rounded border border-amber-200/70">
+                                                                    <span class="text-amber-800 font-sans font-bold text-[9px]">@(isAr ? "صلة الحزمة (Lot):" : "Lien Lot :")</span>
+                                                                    <span class="font-bold text-amber-950 font-mono" dir="ltr">Lot @(EquipmentView.First(comp.ParentLotNumber) ?? eq?.InventoryNumber)</span>
+                                                                </div>
+                                                                <div class="flex items-center justify-between bg-slate-900 text-slate-100 px-2 py-0.5 rounded">
+                                                                    <span class="text-slate-400 font-sans font-bold text-[9px]">S/N:</span>
+                                                                    <span class="font-bold font-mono truncate" dir="ltr">@(EquipmentView.First(effectiveSerial) ?? (isAr ? "غير متوفر" : "Non disponible"))</span>
+                                                                </div>
+                                                            </div>
+                                                        </div>
+
+                                                        @* Action buttons: Swap/Edit and Exclude/Include *@
+                                                        <div class="pt-2 border-t border-slate-100 flex items-center justify-between gap-1 text-[10px]">
+                                                            <button type="button"
+                                                                    @onclick="() => OpenComponentEditor(eqId, eq, comp, new C12ComponentCustomization { Designation = effectiveDesig ?? string.Empty, SerialNumber = effectiveSerial ?? string.Empty, InventoryNumber = effectiveInv, Brand = effectiveBrand ?? string.Empty, Model = effectiveModel ?? string.Empty, Notes = EquipmentView.First(custom?.Notes, comp.Notes) ?? string.Empty })"
+                                                                    class="text-teal-700 hover:text-teal-900 font-bold flex items-center gap-1 hover:underline p-1 rounded hover:bg-teal-50 transition-colors"
+                                                                    title="@(isAr ? "تبديل أو تعديل بيانات المكوّن في سند C12" : "Modifier ou remplacer ce composant")">
+                                                                <Icon Name="Edit3" Class="h-3 w-3" />
+                                                                <span>@(isAr ? "تبديل / تعديل" : "Modifier")</span>
+                                                            </button>
+                                                            @if (isChecked)
+                                                            {
+                                                                <button type="button" @onclick="() => ToggleComponent(eqId, compId)"
+                                                                        class="text-amber-700 hover:text-amber-900 font-bold flex items-center gap-1 hover:underline p-1 rounded hover:bg-amber-50 transition-colors"
+                                                                        title="@(isAr ? "اقتطاع هذا المكوّن وعدم إدراجه في السند" : "Détacher ce composant")">
+                                                                    <Icon Name="MinusCircle" Class="h-3 w-3" />
+                                                                    <span>@(isAr ? "اقتطاع" : "Détacher")</span>
+                                                                </button>
+                                                            }
+                                                            else
+                                                            {
+                                                                <button type="button" @onclick="() => ToggleComponent(eqId, compId)"
+                                                                        class="text-emerald-700 hover:text-emerald-900 font-bold flex items-center gap-1 hover:underline p-1 rounded hover:bg-emerald-50 transition-colors"
+                                                                        title="@(isAr ? "إعادة إدراج المكوّن في السند" : "Inclure ce composant")">
+                                                                    <Icon Name="Plus" Class="h-3 w-3" />
+                                                                    <span>@(isAr ? "إدراج" : "Inclure")</span>
+                                                                </button>
+                                                            }
+                                                        </div>
+                                                    </div>
+                                                }
+                                            </div>
+                                        </div>
+                                    }
+                                </div>
+                            }
+                        </div>
+                    </div>
+                }
+            </div>
+
+            @* SECTION 2: CONSUMABLES *@
+            <div class="rounded-2xl border border-emerald-200 bg-gradient-to-b from-emerald-50/60 to-white p-4 sm:p-5 shadow-sm space-y-3">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-emerald-100">
+                    <div class="flex items-center gap-2">
+                        <div class="h-7 w-7 rounded-lg bg-emerald-600 text-white flex items-center justify-center font-bold">
+                            <Icon Name="Package" Class="h-4 w-4" />
+                        </div>
+                        <div>
+                            <h4 class="text-sm font-black text-slate-800">@(isAr ? "المواد المستهلكة الموزعة في نفس السند" : "Consommables distribués sur ce document")</h4>
+                            <p class="text-[11px] text-slate-500">@(isAr ? "ابحث عن الأحبار، الكوابل، أو وسائط التخزين لإضافتها للسند مع تحديد الكمية المطلوبة" : "Ajoutez toners, câbles ou supports de stockage avec quantité")</p>
+                        </div>
+                    </div>
+                    <span class="text-xs font-bold px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
+                        @if (isAr)
+                        {
+                            <text>المواد المضافة: <strong class="font-mono text-sm">@consumableLines.Count</strong> صنف</text>
+                        }
+                        else
+                        {
+                            <text>Consommables ajoutés : <strong class="font-mono text-sm">@consumableLines.Count</strong></text>
+                        }
+                    </span>
+                </div>
+
+                @* SEARCH INPUT BAR FOR CONSUMABLES *@
+                <div class="relative">
+                    <div class="relative flex items-center">
+                        <Icon Name="Search" Class="absolute start-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-emerald-600 pointer-events-none" />
+                        <input @ref="consSearchInput" type="search" value="@consSearch" @oninput="OnConsSearchInput" @onfocus="() => isConsSearchOpen = true"
+                               placeholder="@(isAr ? "ابحث عن مادة مستهلكة بالكود أو الاسم (تونر، كابل، قرص...)..." : "Rechercher un consommable par code ou désignation...")"
+                               class="w-full ps-10 pe-10 py-2.5 rounded-xl border-2 border-emerald-300 focus:border-emerald-600 bg-white text-xs font-semibold text-slate-800 placeholder-slate-400 outline-none transition-all shadow-sm" />
+                        @if (consSearch.Length > 0)
+                        {
+                            <button type="button" @onclick="ClearConsSearch" class="absolute end-2.5 p-1 text-slate-400 hover:text-slate-600 rounded-lg">
+                                <Icon Name="X" Class="h-4 w-4" />
+                            </button>
+                        }
+                    </div>
+
+                    @* LIVE DROPDOWN RESULTS FOR CONSUMABLES *@
+                    @if (isConsSearchOpen)
+                    {
+                        var availableCons = FilteredAvailableConsumables();
+                        <div class="fixed inset-0 z-30" @onclick="() => isConsSearchOpen = false"></div>
+                        <div class="absolute start-0 end-0 top-full mt-1.5 z-40 bg-white rounded-xl shadow-2xl border border-emerald-200 max-h-64 overflow-y-auto divide-y divide-slate-100">
+                            <div class="p-2 bg-slate-50 text-[11px] font-bold text-slate-500 flex items-center justify-between">
+                                <span>
+                                    @(consSearch.Length > 0
+                                        ? (isAr ? $"نتائج البحث عن \"{consSearch}\" ({availableCons.Count})" : $"Résultats pour \"{consSearch}\" ({availableCons.Count})")
+                                        : (isAr ? "المستهلكات المتوفرة بالمخزن" : "Consommables disponibles"))
+                                </span>
+                            </div>
+                            @if (availableCons.Count == 0)
+                            {
+                                <div class="p-5 text-center text-xs text-slate-400">@(isAr ? "لا توجد مستهلكات مطابقة متوفرة بالمخزن" : "Aucun consommable disponible")</div>
+                            }
+                            else
+                            {
+                                @foreach (var c in availableCons)
+                                {
+                                    <div @key="c.Id" @onclick="() => AddConsumable(c, 1)" class="p-3 flex items-center justify-between gap-3 cursor-pointer hover:bg-emerald-50/80 transition-colors">
+                                        <div>
+                                            <div class="flex items-center gap-2">
+                                                <span class="font-mono font-bold text-xs text-emerald-800" dir="ltr">@c.Code</span>
+                                                <span class="font-bold text-xs text-slate-900">@c.Designation</span>
+                                            </div>
+                                            <div class="text-[11px] text-slate-500 mt-0.5">
+                                                @(isAr ? "الرصيد المتوفر:" : "Stock disponible :") <strong class="text-emerald-700 font-mono">@Quantity(c.StockQuantity)</strong> @c.UnitOfMeasure
+                                            </div>
+                                        </div>
+                                        <button type="button" @onclick="() => AddConsumable(c, 1)" @onclick:stopPropagation
+                                                class="shrink-0 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all shadow-sm flex items-center gap-1">
+                                            <Icon Name="Plus" Class="h-3.5 w-3.5" />
+                                            <span>@(isAr ? "إضافة" : "Ajouter")</span>
+                                        </button>
+                                    </div>
+                                }
+                            }
+                        </div>
+                    }
+                </div>
+
+                @* ADDED CONSUMABLES LIST *@
+                @if (consumableLines.Count == 0)
+                {
+                    <p class="text-xs text-slate-400 py-3 text-center border border-dashed border-emerald-200 rounded-xl bg-emerald-50/20">
+                        @(isAr ? "لا توجد مستهلكات مضافة لهذا السند. (يمكن توزيع عتاد فقط أو إضافة مستهلكات من شريط البحث أعلاه)." : "Aucun consommable ajouté. Vous pouvez distribuer uniquement du matériel ou ajouter des consommables ci-dessus.")
+                    </p>
+                }
+                else
+                {
+                    <div class="space-y-1.5">
+                        @for (var idx = 0; idx < consumableLines.Count; idx++)
+                        {
+                            var line = consumableLines[idx];
+                            <div @key="line.Id" class="flex items-center justify-between p-2.5 rounded-xl bg-white border border-emerald-200 text-xs shadow-xs">
+                                <div class="flex items-center gap-3">
+                                    <span class="h-6 w-6 rounded-md bg-emerald-50 text-emerald-700 font-mono font-bold text-xs flex items-center justify-center border border-emerald-200">@(idx + 1)</span>
+                                    <div>
+                                        <div class="flex items-center gap-2">
+                                            <span class="font-mono font-bold text-emerald-800" dir="ltr">@line.Code</span>
+                                            <span class="font-semibold text-slate-800">@line.Designation</span>
+                                        </div>
+                                        <span class="text-slate-400 text-[10px]">(@(isAr ? "المتوفر بالمخزن" : "En stock"): @Quantity(line.Max) @line.Unit)</span>
+                                    </div>
+                                </div>
+                                <div class="flex items-center gap-2">
+                                    <span class="text-slate-600 font-bold text-[11px]">@(isAr ? "الكمية:" : "Quantité :")</span>
+                                    <input type="number" min="1" max="@Quantity(line.Max)" value="@Quantity(line.Quantity)" @onchange="e => SetQuantity(line, e)"
+                                           class="w-16 px-2 py-1 rounded-lg border border-slate-300 text-center font-mono font-bold text-xs" />
+                                    <span class="text-slate-500 text-[11px] min-w-8">@line.Unit</span>
+                                    <button type="button" @onclick="() => consumableLines.Remove(line)"
+                                            class="text-rose-500 hover:text-rose-700 p-1.5 hover:bg-rose-50 rounded-lg transition-colors" title="@(isAr ? "إزالة" : "Retirer")">
+                                        <Icon Name="Trash2" Class="h-3.5 w-3.5" />
+                                    </button>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+
+            @* SECTION 3: DESTINATION & BENEFICIARY *@
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1">@(isAr ? "وحدة المحاسبة" : "Entité comptable") <span class="text-rose-500">*</span></label>
+                    <select required @bind="form.AccountingUnitId" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold">
+                        <option value="">@(isAr ? "— اختيار وحدة المحاسبة —" : "— Entité comptable —")</option>
+                        @foreach (var unit in AccountingUnits.Where(u => !string.IsNullOrEmpty(u.ParentId)))
+                        {
+                            <option @key="unit.Id" value="@unit.Id">@UnitLabel(unit)</option>
+                        }
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1">@(isAr ? "المصلحة / الهيكل المستلم" : "Structure destinataire") <span class="text-rose-500">*</span></label>
+                    <select required @bind="form.TargetCustodianUnitId" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold">
+                        <option value="">@(isAr ? "— اختيار المصلحة —" : "— Sélectionner structure —")</option>
+                        @foreach (var unit in Units)
+                        {
+                            <option @key="unit.Id" value="@unit.Id">@UnitLabel(unit)</option>
+                        }
+                    </select>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1">@(isAr ? "مكان التواجد بعد التسليم" : "Emplacement après livraison")</label>
+                    <div class="w-full px-3 py-2 rounded-xl border border-blue-200 bg-blue-50 text-xs font-bold text-blue-800 flex items-center justify-between">
+                        <span>@(isAr ? "موزع" : "Déployé")</span>
+                        <span class="text-[10px] text-blue-600 font-normal">@(isAr ? "يتحول تلقائياً إلى \"موزع\"" : "Attribué automatiquement")</span>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1">@(isAr ? "الفرد الحائز / المستلم" : "Détenteur / Bénéficiaire")</label>
+                    <select @bind="form.PersonnelId" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold">
+                        <option value="">@(isAr ? "— اختياري: تعيين حائز بالاسم —" : "— Optionnel : détenteur nominatif —")</option>
+                        @foreach (var p in Holders)
+                        {
+                            <option @key="p.Id" value="@p.Id">@HolderLabel(p)</option>
+                        }
+                    </select>
+                </div>
+            </div>
+
+            @* SECTION 4: DOCUMENT DETAILS *@
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1">@(isAr ? "رقم سند التوزيع C12" : "N° Bordereau C12")</label>
+                    <input type="text" @bind="form.DocumentNumber" placeholder="@(isAr ? "120001 (أو تلقائي)" : "120001 (ou automatique)")"
+                           class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono" />
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1">@(isAr ? "سبب التوزيع / ملاحظات" : "Motif / Remarques")</label>
+                    <input type="text" @bind="form.Notes" placeholder="@(isAr ? "توزيع دوري، تجهيز مكتب جديد، احتياجات مصلحة..." : "Distribution périodique, nouvel équipement, etc.")"
+                           class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs" />
+                </div>
+            </div>
+
+            <div class="p-3 bg-blue-50 text-blue-900 rounded-xl text-[11px] font-medium leading-relaxed">
+                @(isAr ? "ملاحظة: حركة التوزيع الداخلي C12 تُحدّث بطاقات الحيازة الفردية U1 وبطاقة المحاسبة المادية C1 للمؤسسة مباشرة وبشكل متكامل." : "Note : La distribution interne C12 met à jour simultanément la fiche de détenteur U1 et la fiche matière C1.")
+            </div>
+
+            <div class="flex items-center justify-end space-x-2 space-x-reverse pt-2 border-t border-slate-200">
+                <button type="button" @onclick="OnClose" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold">
+                    @(isAr ? "إلغاء" : "Annuler")
+                </button>
+                <button type="submit" disabled="@(Submitting || (selectedEqIds.Count == 0 && consumableLines.Count == 0))"
+                        class="px-5 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold shadow-md shadow-blue-700/20">
+                    @(Submitting ? (isAr ? "جاري التنفيذ والتوزيع..." : "Validation en cours...") : (isAr ? "تنفيذ سند التوزيع C12" : "Valider le C12"))
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+@* MODAL: EDIT / SWAP COMPONENT IN C12 *@
+@if (editing is not null)
+{
+    <div class="fixed inset-0 z-60 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+        <div class="bg-white rounded-2xl w-full max-w-lg shadow-2xl border border-slate-300 overflow-hidden">
+            <div class="bg-[#0f2744] text-white px-5 py-3.5 flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                    <div class="h-8 w-8 rounded-lg bg-teal-600 flex items-center justify-center text-white">
+                        <Icon Name="ArrowLeftRight" Class="h-4 w-4" />
+                    </div>
+                    <div>
+                        <h4 class="text-sm font-black text-white">@(isAr ? "تعديل أو تبديل مكوّن في سند C12" : "Modifier ou remplacer un composant (C12)")</h4>
+                        <p class="text-[11px] text-teal-200 font-mono">@(isAr ? $"الحزمة الأصلية: {editing.ParentInventoryNumber}" : $"Lot d’origine : {editing.ParentInventoryNumber}")</p>
+                    </div>
+                </div>
+                <button type="button" @onclick="() => editing = null" class="text-slate-300 hover:text-white p-1 rounded-lg">
+                    <Icon Name="X" Class="h-5 w-5" />
+                </button>
+            </div>
+
+            <form @onsubmit="SaveCustomization" class="p-5 space-y-3.5 text-xs">
+                <div class="p-3 bg-amber-50 border border-amber-200 rounded-xl text-amber-900 text-[11px] font-semibold space-y-1">
+                    <span class="font-bold block">@(isAr ? "ملاحظة محاسبية وتتبعية:" : "Note de traçabilité comptable :")</span>
+                    <p>
+                        @(isAr
+                            ? "يمكنك هنا تغيير أو تبديل الرقم التسلسلي، التعيين، أو رقم الجرد الفردي لهذا المكوّن. سيتم تسجيل هذه البيانات التفصيلية في السطر المخصص للمكوّن في سند C12."
+                            : "Modifiez ou remplacez le numéro de série, la désignation ou le N° inventaire individuel. Ces données seront inscrites sur la ligne dédiée du C12.")
+                    </p>
+                </div>
+
+                <div>
+                    <label class="block font-bold text-slate-700 mb-1">@(isAr ? "تعيين المكوّن" : "Désignation du composant") <span class="text-rose-600">*</span></label>
+                    <input type="text" required @bind="editing.Form.Designation" @bind:event="oninput"
+                           class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold focus:ring-2 focus:ring-teal-500"
+                           placeholder="@(isAr ? "مثال: الشاشة، وحدة مركزية، لوحة مفاتيح..." : "Ex: Écran, Unité centrale, Clavier...")" />
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label class="block font-bold text-slate-700 mb-1">@(isAr ? "رقم الجرد الفردي للمكوّن" : "N° Inventaire individuel")</label>
+                        <input type="text" @bind="editing.Form.InventoryNumber" @bind:event="oninput"
+                               class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono font-bold focus:ring-2 focus:ring-teal-500"
+                               placeholder="INV-2026-XXXX/01" dir="ltr" />
+                    </div>
+                    <div>
+                        <label class="block font-bold text-slate-700 mb-1">@(isAr ? "الرقم التسلسلي (S/N) البديل/الجديد" : "Nouveau N° de série (S/N)")</label>
+                        <input type="text" @bind="editing.Form.SerialNumber" @bind:event="oninput"
+                               class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono font-bold focus:ring-2 focus:ring-teal-500"
+                               placeholder="S/N: sn-12345" dir="ltr" />
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label class="block font-bold text-slate-700 mb-1">@(isAr ? "العلامة التجارية (Brand)" : "Marque")</label>
+                        <input type="text" @bind="editing.Form.Brand" @bind:event="oninput"
+                               class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold focus:ring-2 focus:ring-teal-500" placeholder="Dell, HP, Lenovo..." />
+                    </div>
+                    <div>
+                        <label class="block font-bold text-slate-700 mb-1">@(isAr ? "النموذج (Model)" : "Modèle")</label>
+                        <input type="text" @bind="editing.Form.Model" @bind:event="oninput"
+                               class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold focus:ring-2 focus:ring-teal-500" placeholder="P2419H, ProDesk..." />
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block font-bold text-slate-700 mb-1">@(isAr ? "ملاحظات / سبب التبديل" : "Motif / Remarques")</label>
+                    <input type="text" @bind="editing.Form.Notes" @bind:event="oninput"
+                           class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-teal-500"
+                           placeholder="@(isAr ? "مثال: تم استبدال الشاشة بشاشة أخرى مطابقة..." : "Ex: Écran remplacé par un modèle identique...")" />
+                </div>
+
+                <div class="pt-3 border-t border-slate-200 flex items-center justify-between gap-2">
+                    <div>
+                        @if (customizations.ContainsKey(editing.ComponentId))
+                        {
+                            <button type="button" @onclick="ResetCustomization"
+                                    class="px-3 py-2 rounded-xl text-xs font-bold text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 transition-colors">
+                                @(isAr ? "استرجاع البيانات الأصلية" : "Rétablir données d’origine")
+                            </button>
+                        }
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <button type="button" @onclick="() => editing = null" class="px-3 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100 transition-colors">
+                            @(isAr ? "إلغاء" : "Annuler")
+                        </button>
+                        <button type="submit" class="px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition-colors">
+                            <Icon Name="Check" Class="h-4 w-4" />
+                            <span>@(isAr ? "حفظ التعديل في السند" : "Enregistrer dans le C12")</span>
+                        </button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+}
+
+@code {
+    /// <summary>Quantité sans décimales inutiles (les soldes sont stockés en decimal).</summary>
+    private static string Quantity(decimal value) => value.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+}

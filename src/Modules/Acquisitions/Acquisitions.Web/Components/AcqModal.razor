@@ -1,0 +1,62 @@
+@* Fenêtre des étapes d'acquisition (Modal de acquisition-parts.jsx) : l'erreur du dernier enregistrement s'affiche à côté des boutons. *@
+<div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-3 backdrop-blur-sm" role="dialog" aria-modal="true">
+    <div class="flex max-h-[94vh] w-full flex-col overflow-hidden rounded-2xl bg-white shadow-2xl @(Wide ? "max-w-[1300px]" : "max-w-[900px]")">
+        <div class="flex items-center justify-between border-b px-6 py-4">
+            <div>
+                <h2 class="font-black text-slate-900">@Title</h2>
+                @if (!string.IsNullOrEmpty(Subtitle))
+                {
+                    <p class="mt-0.5 text-xs font-semibold text-slate-500">@Subtitle</p>
+                }
+            </div>
+            <button type="button" @onclick="OnClose" class="rounded-lg p-2 hover:bg-slate-100" aria-label="Fermer"><Icon Name="X" Class="h-5 w-5" /></button>
+        </div>
+        <div class="min-h-0 flex-1 overflow-y-auto p-6">@ChildContent</div>
+        @if (Messages.Count > 0)
+        {
+            <div role="alert" class="flex max-h-36 shrink-0 items-start gap-2 overflow-y-auto border-t border-rose-300 bg-rose-50 px-6 py-3 text-sm font-bold text-rose-800">
+                <Icon Name="AlertCircle" Class="mt-0.5 h-4 w-4 shrink-0" />
+                @if (Messages.Count == 1)
+                {
+                    <span>@Messages[0]</span>
+                }
+                else
+                {
+                    <ul class="list-disc space-y-0.5 ps-4">
+                        @foreach (var message in Messages)
+                        {
+                            <li>@message</li>
+                        }
+                    </ul>
+                }
+            </div>
+        }
+        @if (Footer is not null)
+        {
+            <div class="flex justify-end gap-2 border-t bg-slate-50 px-6 py-3">@Footer</div>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter] public string Title { get; set; } = "";
+    [Parameter] public string? Subtitle { get; set; }
+    [Parameter] public bool Wide { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public RenderFragment? Footer { get; set; }
+    /// <summary>Problèmes trouvés dans le formulaire : le dernier clic n'a pas atteint le serveur, son ancienne erreur est périmée.</summary>
+    [Parameter] public IReadOnlyList<string>? Errors { get; set; }
+    /// <summary>Erreur du dernier enregistrement, fournie par la page.</summary>
+    [CascadingParameter(Name = "AcqModalError")] public string? ServerError { get; set; }
+
+    private List<string> Messages
+    {
+        get
+        {
+            var local = (Errors ?? Array.Empty<string>()).Where(m => !string.IsNullOrEmpty(m)).ToList();
+            if (local.Count > 0) return local;
+            return string.IsNullOrEmpty(ServerError) ? new List<string>() : new List<string> { ServerError };
+        }
+    }
+}

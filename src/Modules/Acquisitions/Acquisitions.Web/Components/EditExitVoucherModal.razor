@@ -1,0 +1,227 @@
+@* Modification du bon de sortie : numéro, date, matériel reçu et sa composition, quantités d'accessoires (EditExitVoucherModal). *@
+@using GEMI.Modules.Acquisitions.Core.Features.Orders
+@using GEMI.Modules.Equipements.Contracts
+@using GEMI.SharedKernel.Catalog
+
+<AcqModal Wide="true" OnClose="OnClose" Title="@L.Tr("Modifier le bon de sortie", "تعديل وثيقة الخروج")"
+          Subtitle="@(L.Tr($"Étape 3 · O.M N° {Order.ReferenceNumber} · C11 {C11Label}", $"المرحلة 3 · أمر التحرك رقم {Order.ReferenceNumber} · سند C11 {C11Label}"))">
+    <Footer>
+        <button type="button" @onclick="OnClose" class="rounded-xl border border-slate-300 px-4 py-2 text-sm font-bold">@L.Tr("Annuler", "إلغاء")</button>
+        <button type="button" disabled="@(Saving || string.IsNullOrWhiteSpace(voucherNumber))" @onclick="Submit" class="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-5 py-2 text-sm font-black text-white disabled:opacity-50">
+            <Icon Name="Save" Class="h-4 w-4" />@(Saving ? L.Tr("Enregistrement...", "جاري الحفظ...") : L.Tr("Enregistrer les modifications", "حفظ التعديلات"))
+        </button>
+    </Footer>
+    <ChildContent>
+        <div class="space-y-4">
+            <div class="grid gap-4 sm:grid-cols-2">
+                <label>
+                    <span class="@AcqUi.LabelClass">@L.Tr("N° bon de sortie", "رقم وثيقة الخروج") *</span>
+                    <input dir="ltr" @bind="voucherNumber" @bind:event="oninput" placeholder="BS-01/2026" class="@AcqUi.FieldClass font-mono" />
+                </label>
+                <label>
+                    <span class="@AcqUi.LabelClass">@L.Tr("Date de réception / sortie", "تاريخ وثيقة الخروج") *</span>
+                    <input type="date" value="@voucherDate" @onchange="e => voucherDate = e.Value?.ToString() ?? string.Empty" class="@AcqUi.FieldClass" />
+                </label>
+                <label class="sm:col-span-2">
+                    <span class="@AcqUi.LabelClass">@L.Tr("Observations / Notes", "ملاحظات")</span>
+                    <input @bind="notes" class="@AcqUi.FieldClass" />
+                </label>
+            </div>
+            @if (equipmentLines.Count > 0)
+            {
+                <div class="rounded-xl border border-emerald-200 p-3">
+                    <b class="mb-2 block text-sm">@L.Tr("Articles réceptionnés", "العتاد المستلم")</b>
+                    <p class="mb-3 text-xs text-slate-600">@L.Tr("Pour ajouter un article, augmentez la quantité dans l’O.M puis saisissez le complément du bon de sortie.", "لإضافة عتاد، زد الكمية في أمر التحرك ثم أدخل بقية وثيقة الخروج.")</p>
+                    <div class="space-y-3">
+                        @foreach (var equipment in equipmentLines)
+                        {
+                            var item = equipment;
+                            var canEdit = item.LogisticState == "InStock";
+                            <section @key="item.Id" class="rounded-xl border border-slate-200 bg-slate-50/60 p-3">
+                                <div class="grid gap-2 lg:grid-cols-[1.4fr_1fr_1fr_1fr_1fr_auto]">
+                                    <label><span class="@AcqUi.LabelClass">@L.Tr("Désignation", "التسمية")</span><input disabled="@(!canEdit)" @bind="item.Designation" class="@AcqUi.FieldClass text-xs disabled:bg-slate-100 disabled:text-slate-500" /></label>
+                                    <label><span class="@AcqUi.LabelClass">@L.Tr("N° inventaire", "رقم الجرد")</span><input disabled="@(!canEdit)" @bind="item.InventoryNumber" class="@AcqUi.FieldClass text-xs disabled:bg-slate-100 disabled:text-slate-500" /></label>
+                                    <label><span class="@AcqUi.LabelClass">S/N</span><input disabled="@(!canEdit)" @bind="item.SerialNumber" class="@AcqUi.FieldClass text-xs disabled:bg-slate-100 disabled:text-slate-500" /></label>
+                                    <label><span class="@AcqUi.LabelClass">@L.Tr("Marque", "العلامة")</span><input disabled="@(!canEdit)" @bind="item.Brand" class="@AcqUi.FieldClass text-xs disabled:bg-slate-100 disabled:text-slate-500" /></label>
+                                    <label><span class="@AcqUi.LabelClass">@L.Tr("Modèle", "النموذج")</span><input disabled="@(!canEdit)" @bind="item.Model" class="@AcqUi.FieldClass text-xs disabled:bg-slate-100 disabled:text-slate-500" /></label>
+                                    <button type="button" disabled="@(!canEdit)" @onclick="() => RemoveEquipment(item)" class="self-end rounded-lg p-2 text-rose-700 disabled:opacity-30"
+                                            title="@L.Tr("Retirer cet article du bon", "حذف العتاد من الوثيقة")"><Icon Name="Trash2" Class="h-4 w-4" /></button>
+                                </div>
+
+                                <div class="mt-3 rounded-xl border border-teal-200 bg-white p-3">
+                                    <div class="mb-2 flex flex-wrap items-center gap-2">
+                                        <b class="text-xs text-teal-900">@(L.Tr($"Composants et accessoires ({item.Components.Count})", $"المكوّنات والملحقات ({item.Components.Count})"))</b>
+                                        @if (canEdit)
+                                        {
+                                            <button type="button" @onclick="() => item.Components.Add(new ComponentRow())" class="ms-auto inline-flex items-center gap-1 rounded-lg bg-teal-700 px-2.5 py-1.5 text-[11px] font-black text-white hover:bg-teal-800">
+                                                <Icon Name="Plus" Class="h-3.5 w-3.5" />@L.Tr("Ajouter", "إضافة")
+                                            </button>
+                                        }
+                                    </div>
+                                    @if (item.Components.Count == 0)
+                                    {
+                                        <p class="rounded-lg border border-dashed border-slate-300 px-3 py-2 text-xs font-semibold text-slate-500">@L.Tr("Aucun composant enregistré pour cet équipement.", "لا توجد مكوّنات مسجلة لهذا العتاد.")</p>
+                                    }
+                                    else
+                                    {
+                                        <div class="space-y-2">
+                                            @for (var c = 0; c < item.Components.Count; c++)
+                                            {
+                                                var component = item.Components[c];
+                                                var editable = canEdit && !component.Protected;
+                                                <div @key="component.Key" class="grid items-end gap-2 rounded-lg border p-2 xl:grid-cols-[28px_180px_1.3fr_110px_110px_145px_130px_75px_34px] @(editable ? "border-slate-200" : "border-amber-200 bg-amber-50/60")">
+                                                    <span class="pb-2 text-center font-mono text-[11px] font-black text-slate-400">@(c + 1)</span>
+                                                    <label><span class="@AcqUi.LabelClass">@L.Tr("Type", "النوع")</span>
+                                                        <select disabled="@(!editable)" @bind="component.ComponentType" class="@AcqUi.FieldClass text-xs disabled:bg-slate-100">
+                                                            @foreach (var type in EquipmentCatalog.ComponentTypes)
+                                                            {
+                                                                <option value="@type.Value">@L.Tr(type.LabelFr, type.LabelAr)</option>
+                                                            }
+                                                        </select>
+                                                    </label>
+                                                    <label><span class="@AcqUi.LabelClass">@L.Tr("Désignation", "التسمية") *</span><input disabled="@(!editable)" @bind="component.Designation" class="@AcqUi.FieldClass text-xs disabled:bg-slate-100" /></label>
+                                                    <label><span class="@AcqUi.LabelClass">@L.Tr("Marque", "العلامة")</span><input disabled="@(!editable)" @bind="component.Brand" class="@AcqUi.FieldClass text-xs disabled:bg-slate-100" /></label>
+                                                    <label><span class="@AcqUi.LabelClass">@L.Tr("Modèle", "النموذج")</span><input disabled="@(!editable)" @bind="component.Model" class="@AcqUi.FieldClass text-xs disabled:bg-slate-100" /></label>
+                                                    <label><span class="@AcqUi.LabelClass">S/N</span><input dir="ltr" disabled="@(!editable)" @bind="component.SerialNumber" @bind:event="oninput" class="@AcqUi.FieldClass font-mono text-xs disabled:bg-slate-100" /></label>
+                                                    <label><span class="@AcqUi.LabelClass">@L.Tr("N° composant", "رقم المكوّن")</span><input dir="ltr" disabled="@(!editable)" @bind="component.InventoryNumber" class="@AcqUi.FieldClass font-mono text-xs disabled:bg-slate-100" /></label>
+                                                    <label><span class="@AcqUi.LabelClass">@L.Tr("Qté", "العدد")</span><input type="number" min="1" max="999" disabled="@(!editable || !string.IsNullOrEmpty(component.SerialNumber))" @bind="component.Quantity" class="@AcqUi.FieldClass px-2 text-center text-xs disabled:bg-slate-100" /></label>
+                                                    <button type="button" disabled="@(!editable)" @onclick="() => item.Components.Remove(component)" class="mb-1 rounded-lg p-2 text-rose-700 disabled:opacity-30"
+                                                            title="@L.Tr("Retirer le composant", "حذف المكوّن")"><Icon Name="Trash2" Class="h-4 w-4" /></button>
+                                                    @if (!editable)
+                                                    {
+                                                        <span class="col-span-full text-[10px] font-bold text-amber-800">@L.Tr("Composant protégé : déjà détaché, converti ou utilisé dans un C12.", "مكوّن محمي: تم فصله أو تحويله أو استعماله في سند C12.")</span>
+                                                    }
+                                                </div>
+                                            }
+                                        </div>
+                                    }
+                                </div>
+                            </section>
+                        }
+                    </div>
+                </div>
+            }
+            @if (consumableLines.Count > 0)
+            {
+                <div class="rounded-xl border border-emerald-200 p-3">
+                    <b class="mb-2 block text-sm">@L.Tr("Accessoires et consommables reçus", "الملحقات والمستهلكات المستلمة")</b>
+                    @foreach (var consumable in consumableLines)
+                    {
+                        var item = consumable;
+                        <div @key="item.Id" class="mb-2 flex items-center gap-3 text-sm">
+                            <span class="flex-1">@item.Code — @item.Designation</span>
+                            <label class="w-32"><span class="@AcqUi.LabelClass">@L.Tr("Quantité reçue", "الكمية المستلمة")</span>
+                                <input type="number" min="0" step="1" @bind="item.Quantity" class="@AcqUi.FieldClass" />
+                            </label>
+                        </div>
+                    }
+                </div>
+            }
+            <div class="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs font-semibold text-emerald-900">
+                @L.Tr("La mise à jour de la référence du bon de sortie sera automatiquement synchronisée avec le سند C11 et l’historique des mouvements.", "تحديث رقم وثيقة الخروج يتزامن تلقائياً مع سند C11 وحركات المخزون ذات الصلة.")
+            </div>
+        </div>
+    </ChildContent>
+</AcqModal>
+
+@code {
+    [Parameter, EditorRequired] public AcquisitionOrderRow Order { get; set; } = default!;
+    [Parameter] public bool Saving { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback<ExitVoucherEditForm> OnSubmit { get; set; }
+
+    private sealed class ComponentRow
+    {
+        public string Key { get; } = AcqUi.NewKey();
+        public string Id { get; set; } = "";
+        public string ComponentType { get; set; } = "OTHER";
+        public string? CategoryId { get; set; }
+        public string Designation { get; set; } = "";
+        public string Brand { get; set; } = "";
+        public string Model { get; set; } = "";
+        public string SerialNumber { get; set; } = "";
+        public string InventoryNumber { get; set; } = "";
+        public int Quantity { get; set; } = 1;
+        public string Notes { get; set; } = "";
+        public bool Protected { get; set; }
+    }
+
+    private sealed class EquipmentRow
+    {
+        public string Id { get; set; } = "";
+        public string Designation { get; set; } = "";
+        public string InventoryNumber { get; set; } = "";
+        public string SerialNumber { get; set; } = "";
+        public string Brand { get; set; } = "";
+        public string Model { get; set; } = "";
+        public string? LogisticState { get; set; }
+        public List<ComponentRow> Components { get; set; } = [];
+    }
+
+    private sealed class ConsumableRow
+    {
+        public string Id { get; set; } = "";
+        public string? Code { get; set; }
+        public string? Designation { get; set; }
+        public decimal Quantity { get; set; }
+    }
+
+    private string voucherNumber = "";
+    private string voucherDate = "";
+    private string notes = "";
+    private List<EquipmentRow> equipmentLines = [];
+    private List<ConsumableRow> consumableLines = [];
+    private readonly List<string> removedEquipmentIds = [];
+    private bool initialized;
+
+    private string C11Label => AcqUi.ShortC11(Order.C11Number) is { Length: > 0 } c11 ? c11 : "—";
+
+    protected override void OnParametersSet()
+    {
+        if (initialized) return;
+        initialized = true;
+        voucherNumber = Order.ExitVoucherNumber ?? "";
+        voucherDate = AcqUi.DateInput(Order.ExitVoucherDate) is { Length: > 0 } date ? date : AcqUi.Today();
+        notes = Order.Notes ?? "";
+        equipmentLines = Order.ReceivedEquipment.Select(item => new EquipmentRow
+        {
+            Id = item.Id, Designation = item.Designation ?? "", InventoryNumber = item.InventoryNumber, SerialNumber = item.SerialNumber ?? "",
+            Brand = item.Brand ?? "", Model = item.Model ?? "", LogisticState = item.LogisticState,
+            Components = item.Components.Select(c => new ComponentRow
+            {
+                Id = c.Id, ComponentType = string.IsNullOrEmpty(c.ComponentType) ? "OTHER" : c.ComponentType, CategoryId = c.CategoryId,
+                Designation = c.Designation ?? "", Brand = c.Brand ?? "", Model = c.Model ?? "", SerialNumber = c.SerialNumber ?? "",
+                InventoryNumber = c.InventoryNumber ?? "", Quantity = c.Quantity, Notes = c.Notes ?? "", Protected = c.Protected,
+            }).ToList(),
+        }).ToList();
+        consumableLines = Order.ReceivedConsumables.Select(c => new ConsumableRow
+        {
+            Id = c.Id, Code = c.Code, Designation = c.Designation, Quantity = c.Quantity,
+        }).ToList();
+    }
+
+    private void RemoveEquipment(EquipmentRow item)
+    {
+        equipmentLines.Remove(item);
+        removedEquipmentIds.Add(item.Id);
+    }
+
+    private Task Submit() => OnSubmit.InvokeAsync(new ExitVoucherEditForm
+    {
+        ExitVoucherNumber = voucherNumber,
+        ExitVoucherDate = voucherDate,
+        Notes = notes,
+        Equipment = equipmentLines.Select(e => new ReceivedEquipmentEdit
+        {
+            Id = e.Id, InventoryNumber = e.InventoryNumber, Designation = e.Designation, Brand = e.Brand, Model = e.Model,
+            SerialNumber = e.SerialNumber,
+            Components = e.Components.Select(c => new AcquiredComponentInput
+            {
+                Id = c.Id, ComponentType = c.ComponentType, CategoryId = c.CategoryId, Designation = c.Designation, Brand = c.Brand,
+                Model = c.Model, SerialNumber = c.SerialNumber, InventoryNumber = c.InventoryNumber, Quantity = c.Quantity, Notes = c.Notes,
+            }).ToList(),
+        }).ToList(),
+        Consumables = consumableLines.Select(c => (c.Id, c.Quantity)).ToList(),
+        RemoveEquipmentIds = removedEquipmentIds.ToList(),
+    });
+}

@@ -1,0 +1,119 @@
+@* Éditeur des composants d'un lot (ex-components/EquipmentComponentsEditor.jsx). Modifie la liste reçue sur place. *@
+@using GEMI.Modules.Equipements.Core.Features.Registry
+@using GEMI.SharedKernel.Catalog
+
+<section class="rounded-2xl border-2 border-teal-200 bg-teal-50/60 p-4">
+    <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <div>
+            <h4 class="text-sm font-black text-slate-950">
+                @L.Tr("Composants du lot (avec N° de Série & Catégorie propre)", "مكوّنات الحزمة (مع الرقم التسلسلي والصنف الخاص)")
+            </h4>
+            <p class="mt-1 text-xs font-semibold text-slate-600">
+                @L.Tr("Chaque élément (écran, unité centrale, périphérique) possède sa propre catégorie et son suivi individuel.",
+                      "كل عنصر (شاشة، وحدة مركزية، ملحق) يملك صنفه الخاص ورقمه التسلسلي للتتبع الفردي.")
+            </p>
+        </div>
+        <button type="button" @onclick="Add"
+                class="inline-flex items-center gap-2 rounded-xl bg-teal-700 px-3 py-2 text-xs font-black text-white hover:bg-teal-800">
+            <Icon Name="Plus" Class="h-4 w-4" />
+            @L.Tr("Ajouter un composant", "إضافة مكوّن")
+        </button>
+    </div>
+
+    @if (Value.Count == 0)
+    {
+        <div class="rounded-xl border-2 border-dashed border-teal-300 bg-white p-4 text-center text-xs font-bold text-slate-600">
+            @L.Tr("Aucun composant séparé. Le numéro de série principal de l’équipement suffit.", "لا توجد مكوّنات مستقلة. يمكن الاكتفاء بالرقم التسلسلي الرئيسي للجهاز.")
+        </div>
+    }
+    else
+    {
+        <div class="space-y-3">
+            @foreach (var component in Value)
+            {
+                var current = component;
+                var currentCatId = !string.IsNullOrEmpty(current.CategoryId)
+                    ? current.CategoryId
+                    : EquipmentCatalog.DefaultCategoryForComponentType(current.ComponentType, Categories)?.Id ?? "";
+                <article @key="current.Id" class="rounded-xl border-2 border-slate-300 bg-white p-3 shadow-sm">
+                    <div class="@($"grid gap-3 {(Compact ? "md:grid-cols-2" : "md:grid-cols-2 xl:grid-cols-6")}")">
+                        <label class="text-xs font-black text-slate-800">
+                            @L.Tr("Type de composant", "نوع المكوّن")
+                            <select value="@(string.IsNullOrEmpty(current.ComponentType) ? "OTHER" : current.ComponentType)"
+                                    @onchange="e => ChangeType(current, e.Value?.ToString())" class="@($"{InputClass} mt-1")">
+                                @foreach (var item in EquipmentCatalog.ComponentTypes)
+                                {
+                                    <option value="@item.Value">@(L.IsAr ? item.LabelAr : item.LabelFr)</option>
+                                }
+                            </select>
+                        </label>
+
+                        <label class="text-xs font-black text-slate-800">
+                            @L.Tr("Catégorie propre", "الصنف الخاص")
+                            <select value="@currentCatId" @onchange="e => current.CategoryId = e.Value?.ToString()"
+                                    class="@($"{InputClass} mt-1 font-bold text-teal-900 bg-teal-50/40")">
+                                <option value="">@L.Tr("Sélectionner la catégorie…", "اختر الصنف…")</option>
+                                <CategoryOptions Categories="Categories" IsConsumable="false" />
+                            </select>
+                        </label>
+
+                        <label class="text-xs font-black text-slate-800">
+                            @L.Tr("Désignation", "التسمية")
+                            <input required @bind="current.Designation" class="@($"{InputClass} mt-1")" />
+                        </label>
+
+                        <label class="text-xs font-black text-slate-800">
+                            @L.Tr("Marque", "العلامة")
+                            <input @bind="current.Brand" class="@($"{InputClass} mt-1")" />
+                        </label>
+
+                        <label class="text-xs font-black text-slate-800">
+                            @L.Tr("Modèle", "النموذج")
+                            <input @bind="current.Model" class="@($"{InputClass} mt-1")" />
+                        </label>
+
+                        <div class="flex items-end gap-2">
+                            <label class="min-w-0 flex-1 text-xs font-black text-slate-800">
+                                @L.Tr("N° Série", "الرقم التسلسلي")
+                                <input @bind="current.SerialNumber" class="@($"{InputClass} mt-1 font-mono")" dir="ltr" />
+                            </label>
+                            <button type="button" @onclick="() => Value.Remove(current)"
+                                    class="mb-0.5 rounded-xl border-2 border-rose-300 bg-rose-50 p-2.5 text-rose-800 hover:bg-rose-100 cursor-pointer"
+                                    aria-label="@L.Tr("Supprimer le composant", "حذف المكوّن")">
+                                <Icon Name="Trash2" Class="h-5 w-5" />
+                            </button>
+                        </div>
+                    </div>
+                </article>
+            }
+        </div>
+    }
+</section>
+
+@code {
+    private const string InputClass = "w-full rounded-xl border-2 border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-950 outline-none focus:border-teal-600 focus:ring-4 focus:ring-teal-100";
+
+    [Parameter, EditorRequired] public List<ComponentForm> Value { get; set; } = [];
+    [Parameter] public IReadOnlyList<CategoryRef> Categories { get; set; } = [];
+    [Parameter] public bool Compact { get; set; }
+
+    private void Add() => Value.Add(new ComponentForm
+    {
+        ComponentType = "OTHER",
+        CategoryId = EquipmentCatalog.DefaultCategoryForComponentType("OTHER", Categories)?.Id ?? "",
+        Designation = L.Tr("Autre Composant", "مكوّن آخر"),
+    });
+
+    private void ChangeType(ComponentForm component, string? type)
+    {
+        type ??= "OTHER";
+        var label = EquipmentCatalog.ComponentTypeLabel(type, L.Language);
+        var autoCategory = EquipmentCatalog.DefaultCategoryForComponentType(type, Categories);
+        component.ComponentType = type;
+        component.CategoryId = autoCategory?.Id ?? component.CategoryId;
+        if (string.IsNullOrEmpty(component.Designation) || component.Designation is "مكوّن آخر" or "Autre Composant")
+        {
+            component.Designation = label;
+        }
+    }
+}

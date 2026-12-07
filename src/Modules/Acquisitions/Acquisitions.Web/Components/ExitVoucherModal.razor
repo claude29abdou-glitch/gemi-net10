@@ -1,0 +1,322 @@
+@* Étape 3 : bon de sortie — entrée détaillée en magasin (ExitVoucherModal de acquisition-parts.jsx). *@
+@using GEMI.Modules.Acquisitions.Core.Features.Orders
+@using GEMI.SharedKernel.Catalog
+@using Microsoft.AspNetCore.Components.Forms
+
+@if (Order.LinkedEquipment.Count > 0)
+{
+    var remaining = RemainingExisting;
+    var term = existingSearch.Trim().ToLowerInvariant();
+    var visibleExisting = remaining.Where(item => term.Length == 0
+        || new[] { item.InventoryNumber, item.Designation, item.SerialNumber }.Any(v => (v ?? "").ToLowerInvariant().Contains(term))).ToList();
+    // Raison pour laquelle « Enregistrer » est désactivé, affichée à côté au lieu d'un bouton grisé sans explication.
+    var blockedReason = remaining.Count == 0
+        ? L.Tr("Tous les équipements de cet O.M sont déjà réceptionnés.", "تم استلام كل عتاد أمر التحرك هذا.")
+        : selectedExistingIds.Count != remaining.Count
+            ? L.Tr($"Sélectionnez les {remaining.Count} équipements restants de cet O.M pour enregistrer (un bon de sortie couvre tout l’O.M).",
+                $"حدد كل العتاد المتبقي لأمر التحرك هذا ({remaining.Count}) للحفظ (وثيقة الخروج تشمل كامل أمر التحرك).")
+            : "";
+    <AcqModal Wide="true" OnClose="OnClose" Title="@L.Tr("Bon de sortie pour matériel déjà enregistré", "وثيقة الخروج لعتاد مسجل مسبقًا")" Subtitle="@Subtitle">
+        <Footer>
+            <span class="me-auto self-center text-xs font-black @(blockedReason.Length > 0 ? "text-amber-800" : "text-teal-800")">
+                @L.Tr("Sélection", "المحدد"): @selectedExistingIds.Count / @remaining.Count
+                @if (blockedReason.Length > 0)
+                {
+                    <span class="mt-0.5 block font-bold">@blockedReason</span>
+                }
+            </span>
+            <button type="button" @onclick="OnClose" class="rounded-xl border border-slate-300 px-4 py-2 text-sm font-bold">@L.Tr("Annuler", "إلغاء")</button>
+            <button type="button" title="@(blockedReason.Length > 0 ? blockedReason : null)" disabled="@(Saving || blockedReason.Length > 0)" @onclick="SubmitExisting"
+                    class="rounded-xl bg-emerald-700 px-5 py-2 text-sm font-black text-white disabled:opacity-50">@L.Tr("Enregistrer le bon de sortie", "حفظ وثيقة الخروج")</button>
+        </Footer>
+        <ChildContent>
+            <div class="grid gap-3 sm:grid-cols-3">
+                <label><span class="@AcqUi.LabelClass">@L.Tr("N° bon de sortie", "رقم وثيقة الخروج")</span><input @bind="voucherNumber" class="@AcqUi.FieldClass" /></label>
+                <label><span class="@AcqUi.LabelClass">@L.Tr("Date", "التاريخ")</span><input type="date" value="@voucherDate" @onchange="e => voucherDate = e.Value?.ToString() ?? string.Empty" class="@AcqUi.FieldClass" /></label>
+                <label><span class="@AcqUi.LabelClass">@L.Tr("Magasin", "المخزن")</span>
+                    <select value="@(string.IsNullOrEmpty(locationId) ? "loc-main" : locationId)" @onchange="e => locationId = e.Value?.ToString() ?? string.Empty" class="@AcqUi.FieldClass">
+                        @foreach (var location in References.Locations)
+                        {
+                            <option value="@location.Id">@(L.IsAr ? First(location.NameAr, location.Name) : First(location.NameFr, location.Name))</option>
+                        }
+                    </select>
+                </label>
+            </div>
+            <p class="mt-4 text-xs font-bold text-slate-600">@L.Tr("La liste démarre vide. Sélectionnez les équipements de cet O.M. Pour plusieurs bons de sortie, créez un O.M par groupe.", "تبدأ القائمة فارغة. حدد عتاد أمر التحرك هذا. لوثائق خروج متعددة، أنشئ أمر تحرك لكل مجموعة.")</p>
+            <input type="search" @bind="existingSearch" @bind:event="oninput" placeholder="@L.Tr("Rechercher un équipement", "البحث عن عتاد")" class="@AcqUi.FieldClass mt-2" />
+            <button type="button" @onclick="() => { foreach (var item in remaining) selectedExistingIds.Add(item.Id); }"
+                    class="mt-2 rounded-lg border border-teal-300 px-3 py-1.5 text-xs font-bold text-teal-800">@L.Tr("Sélectionner tout le groupe de cet O.M", "تحديد كامل مجموعة أمر التحرك")</button>
+            <div class="mt-3 max-h-80 overflow-auto rounded-xl border border-slate-200">
+                @foreach (var item in visibleExisting)
+                {
+                    var equipmentId = item.Id;
+                    <label class="flex cursor-pointer items-center gap-3 border-b border-slate-100 px-3 py-2 text-xs hover:bg-teal-50">
+                        <input type="checkbox" checked="@selectedExistingIds.Contains(equipmentId)"
+                               @onchange="e => { if (e.Value is true) selectedExistingIds.Add(equipmentId); else selectedExistingIds.Remove(equipmentId); }" />
+                        <span class="font-mono font-bold">@item.InventoryNumber</span><span>@item.Designation</span>
+                    </label>
+                }
+            </div>
+        </ChildContent>
+    </AcqModal>
+}
+else
+{
+    <AcqModal Wide="true" OnClose="OnClose" Errors="Errors"
+              Title="@L.Tr("Bon de sortie — entrée détaillée en magasin", "وثيقة الخروج — الإدخال المفصل إلى المخزن")"
+              Subtitle="@(L.Tr($"Étape 3 · O.M {Order.ReferenceNumber} · C11 {AcqUi.ShortC11(Order.C11Number)}", $"المرحلة 3 · أمر التحرك {Order.ReferenceNumber} · سند C11 {AcqUi.ShortC11(Order.C11Number)}"))">
+        <Footer>
+            <span class="me-auto self-center text-xs font-bold text-slate-600">
+                @EquipmentCount @L.Tr("équipement(s)", "جهاز")
+                @if (ComponentCount > 0)
+                {
+                    <text> (@ComponentCount @L.Tr("composant(s)", "مكوّن"))</text>
+                }
+                · @ConsumableCount @L.Tr("unité(s) accessoires / consommables", "وحدة ملحقات / مستهلكات")
+            </span>
+            <button type="button" @onclick="OnClose" class="rounded-xl border border-slate-300 px-4 py-2 text-sm font-bold">@L.Tr("Annuler", "إلغاء")</button>
+            <button type="button" disabled="@Saving" @onclick="Submit" class="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-5 py-2 text-sm font-black text-white disabled:opacity-50">
+                <Icon Name="Truck" Class="h-4 w-4" />@(Saving ? L.Tr("Enregistrement...", "جاري الحفظ...") : L.Tr("Enregistrer et entrer en magasin", "حفظ وإدخال إلى المخزن"))
+            </button>
+        </Footer>
+        <ChildContent>
+            <div class="grid gap-4 sm:grid-cols-3">
+                <label><span class="@AcqUi.LabelClass">@L.Tr("N° bon de sortie", "رقم وثيقة الخروج")</span><input dir="ltr" @bind="voucherNumber" class="@AcqUi.FieldClass font-mono" /><small class="mt-1 block text-[11px] font-semibold text-slate-500">@L.Tr("Repris de l’O.M, modifiable.", "يُنسخ من أمر التحرك ويمكن تعديله.")</small></label>
+                <label><span class="@AcqUi.LabelClass">@L.Tr("Date de réception", "تاريخ الاستلام")</span><input type="date" value="@voucherDate" @onchange="e => voucherDate = e.Value?.ToString() ?? string.Empty" class="@AcqUi.FieldClass" /></label>
+                <label><span class="@AcqUi.LabelClass">@L.Tr("Emplacement de stockage", "موقع التخزين")</span>
+                    <select @bind="locationId" class="@AcqUi.FieldClass">
+                        <option value="">@L.Tr("Par défaut", "افتراضي")</option>
+                        @foreach (var location in References.Locations)
+                        {
+                            <option value="@location.Id">@location.Code — @(L.IsAr ? First(location.NameAr, location.Name) : First(location.NameFr, location.Name))</option>
+                        }
+                    </select>
+                </label>
+            </div>
+
+            <div class="mt-4 p-3 bg-teal-50 border border-teal-200/80 rounded-xl flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                    <Icon Name="Upload" Class="h-4 w-4 text-teal-700" />
+                    <span class="text-xs font-bold text-teal-900">@L.Tr("Importer les numéros de série depuis un fichier Excel ou Word", "استيراد الأرقام التسلسلية من ملف Word أو Excel")</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <a href="@AcqImport.TemplateUrl("bon_de_sortie", "xlsx", L.IsAr)" download class="flex items-center gap-1 px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold rounded-lg transition shadow-2xs">
+                        <Icon Name="FileSpreadsheet" Class="h-3.5 w-3.5" /><span>@L.Tr("Modèle Excel", "نموذج Excel")</span>
+                    </a>
+                    <a href="@AcqImport.TemplateUrl("bon_de_sortie", "docx", L.IsAr)" download class="flex items-center gap-1 px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold rounded-lg transition shadow-2xs">
+                        <Icon Name="FileText" Class="h-3.5 w-3.5" /><span>@L.Tr("Modèle Word", "نموذج Word")</span>
+                    </a>
+                    <label class="flex items-center gap-1 px-3 py-1 bg-slate-800 hover:bg-slate-700 text-white text-[11px] font-bold rounded-lg cursor-pointer transition shadow-2xs">
+                        <Icon Name="Upload" Class="h-3.5 w-3.5" /><span>@L.Tr("Choisir fichier...", "اختيار ملف...")</span>
+                        <InputFile accept=".xlsx, .xls, .docx, .doc" class="hidden" OnChange="ImportFileAsync" />
+                    </label>
+                </div>
+            </div>
+            @if (!string.IsNullOrEmpty(importMessage))
+            {
+                <div class="mt-2 p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center gap-1.5">
+                    <Icon Name="CheckCircle2" Class="h-4 w-4 shrink-0 text-emerald-600" /><span>@importMessage</span>
+                </div>
+            }
+
+            <div class="mt-5 space-y-4">
+                @for (var lineIndex = 0; lineIndex < lines.Count; lineIndex++)
+                {
+                    var line = lines[lineIndex];
+                    var sectionClass = invalidLines.Contains(line.Key) ? "border-rose-400 bg-rose-50/60 ring-2 ring-rose-200"
+                        : line.Kind == "equipment" ? "border-teal-200 bg-teal-50/40" : "border-cyan-200 bg-cyan-50/40";
+                    <section @key="line.Key" id="@($"bs-line-{line.Key}")" class="rounded-2xl border-2 p-4 @sectionClass">
+                        <div class="flex flex-wrap items-end gap-3">
+                            <span class="pb-2 font-mono text-sm font-black text-slate-500">@AcqUi.Pad2(lineIndex + 1)</span>
+                            <label class="w-56"><span class="@AcqUi.LabelClass">@L.Tr("Type", "النوع")</span>
+                                <select value="@line.Kind" @onchange='e => { Touch(line); line.Kind = e.Value?.ToString() ?? "equipment"; }' class="@AcqUi.FieldClass">
+                                    <option value="equipment">@L.Tr("Équipement (N° série)", "عتاد (رقم تسلسلي)")</option>
+                                    <option value="consumable">@L.Tr("Accessoire / consommable", "ملحق / مستهلك")</option>
+                                </select>
+                            </label>
+                            @if (line.Kind == "equipment")
+                            {
+                                <label class="min-w-[200px] flex-1"><span class="@AcqUi.LabelClass">@L.Tr("Désignation", "التسمية")</span><input @bind="line.Designation" @bind:after="() => Touch(line)" class="@AcqUi.FieldClass" /></label>
+                                <label class="w-56"><span class="@AcqUi.LabelClass">@L.Tr("Catégorie", "الصنف")</span>
+                                    <select value="@line.CategoryId" @onchange="e => SetCategory(line, e.Value?.ToString())" class="@AcqUi.FieldClass">
+                                        <CategoryOptions Categories="Categories" IsConsumable="false" />
+                                    </select>
+                                </label>
+                                <label class="w-32"><span class="@AcqUi.LabelClass">@L.Tr("Marque", "العلامة")</span><input @bind="line.Brand" @bind:after="() => Touch(line)" class="@AcqUi.FieldClass" /></label>
+                                <label class="w-32"><span class="@AcqUi.LabelClass">@L.Tr("Modèle", "النموذج")</span><input @bind="line.Model" @bind:after="() => Touch(line)" class="@AcqUi.FieldClass" /></label>
+                            }
+                            else
+                            {
+                                <label class="min-w-[220px] flex-1"><span class="@AcqUi.LabelClass">@L.Tr("Article en stock", "المادة في المخزون")</span>
+                                    <select @bind="line.ConsumableId" @bind:after="() => Touch(line)" class="@AcqUi.FieldClass">
+                                        <option value="">@L.Tr("— Nouvel article (désignation ci-contre) —", "— مادة جديدة (حسب التسمية) —")</option>
+                                        @foreach (var item in References.Consumables)
+                                        {
+                                            <option value="@item.Id">@item.Code — @item.Designation</option>
+                                        }
+                                    </select>
+                                </label>
+                                @if (string.IsNullOrEmpty(line.ConsumableId))
+                                {
+                                    <label class="min-w-[200px] flex-1"><span class="@AcqUi.LabelClass">@L.Tr("Désignation", "التسمية")</span><input @bind="line.Designation" @bind:after="() => Touch(line)" placeholder="Sacoche HP" class="@AcqUi.FieldClass" /></label>
+                                }
+                            }
+                            <label class="w-24"><span class="@AcqUi.LabelClass">@L.Tr("Qté", "العدد")</span><input type="number" min="0" value="@line.Quantity" @onchange="e => SetQuantity(line, e.Value)" class="@AcqUi.FieldClass text-center font-mono" /></label>
+                            @if (string.IsNullOrEmpty(line.LineId))
+                            {
+                                <button type="button" @onclick="() => lines.Remove(line)" class="mb-1 rounded-lg p-2 text-rose-600 hover:bg-rose-50"><Icon Name="Trash2" Class="h-4 w-4" /></button>
+                            }
+                        </div>
+
+                        @if (line.Kind == "equipment")
+                        {
+                            <div class="mt-3 rounded-xl border border-slate-200 bg-white p-3">
+                                <div class="flex flex-wrap items-end gap-3">
+                                    <label class="w-72"><span class="@AcqUi.LabelClass">@L.Tr("Composition de chaque unité", "تركيب كل وحدة")</span>
+                                        <select value="@line.Profile" @onchange="e => SetProfile(line, e.Value?.ToString())" class="@AcqUi.FieldClass">
+                                            @foreach (var profile in EquipmentCatalog.CompositionProfiles)
+                                            {
+                                                <option value="@profile.Value">@(L.IsAr ? profile.LabelAr : profile.LabelFr)</option>
+                                            }
+                                        </select>
+                                    </label>
+                                    <p class="flex-1 pb-2 text-[11px] font-semibold text-slate-500">
+                                        @L.Tr("L’O.M est souvent peu détaillé : complétez librement la liste (écran, unité centrale, clavier, câbles, carte graphique, sacoche…). Chaque composant reçoit son propre N° de série.",
+                                            "غالباً ما يكون أمر التحرك غير مفصل: أكمل القائمة بحرية (شاشة، وحدة مركزية، لوحة مفاتيح، كوابل، بطاقة رسومية، حقيبة…). لكل مكوّن رقمه التسلسلي.")
+                                    </p>
+                                    <button type="button" @onclick="() => AddComponent(line)" class="mb-1 inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3 py-2 text-xs font-black text-white hover:bg-teal-800">
+                                        <Icon Name="Plus" Class="h-4 w-4" />@L.Tr("Ajouter un composant / accessoire", "إضافة مكوّن / ملحق")
+                                    </button>
+                                </div>
+
+                                @if (line.Components.Count > 0)
+                                {
+                                    <div class="mt-3 space-y-2">
+                                        @for (var c = 0; c < line.Components.Count; c++)
+                                        {
+                                            var component = line.Components[c];
+                                            <div @key="component.Key" class="grid grid-cols-[28px_230px_1fr_120px_120px_170px_36px] items-end gap-2">
+                                                <span class="pb-2 text-center font-mono text-xs font-black text-slate-400">@(c + 1)</span>
+                                                <label><span class="@AcqUi.LabelClass">@L.Tr("Type", "النوع")</span>
+                                                    <select value="@component.ComponentType" @onchange="e => SetComponentType(line, component, e.Value?.ToString())" class="@AcqUi.FieldClass">
+                                                        @foreach (var type in EquipmentCatalog.ComponentTypes)
+                                                        {
+                                                            <option value="@type.Value">@(L.IsAr ? type.LabelAr : type.LabelFr)</option>
+                                                        }
+                                                    </select>
+                                                </label>
+                                                <label><span class="@AcqUi.LabelClass">@L.Tr("Désignation", "التسمية") *</span>
+                                                    <input @bind="component.Designation" @bind:after="() => ComponentEdited(line)" placeholder="@L.Tr("ex. Carte graphique RTX A4000", "مثال: بطاقة رسومية")" class="@AcqUi.FieldClass" />
+                                                </label>
+                                                <label><span class="@AcqUi.LabelClass">@L.Tr("Marque", "العلامة")</span><input @bind="component.Brand" @bind:after="() => ComponentEdited(line)" class="@AcqUi.FieldClass" /></label>
+                                                <label><span class="@AcqUi.LabelClass">@L.Tr("Modèle", "النموذج")</span><input @bind="component.Model" @bind:after="() => ComponentEdited(line)" class="@AcqUi.FieldClass" /></label>
+                                                <div class="flex items-end gap-2">
+                                                    <label class="mb-2.5 flex items-center gap-1.5 whitespace-nowrap text-xs font-black text-slate-700"
+                                                           title="@L.Tr("Décochez pour un accessoire simple compté en quantité (câbles…)", "ألغِ التحديد للملحقات البسيطة التي تُعد بالكمية (كوابل…)")">
+                                                        <input type="checkbox" @bind="component.TracksSerial" @bind:after="() => ComponentEdited(line)" class="h-4 w-4 accent-teal-700" />
+                                                        @L.Tr("N° série", "رقم تسلسلي")
+                                                    </label>
+                                                    @if (!component.TracksSerial)
+                                                    {
+                                                        <label class="w-16"><span class="@AcqUi.LabelClass">@L.Tr("Qté", "العدد")</span>
+                                                            <input type="number" min="1" max="999" @bind="component.Quantity" @bind:after="() => ComponentEdited(line)" class="@AcqUi.FieldClass px-2 text-center font-mono" />
+                                                        </label>
+                                                    }
+                                                </div>
+                                                <button type="button" @onclick="() => RemoveComponent(line, component)" class="mb-1 rounded-lg p-2 text-rose-600 hover:bg-rose-50" aria-label="@L.Tr("Retirer le composant", "حذف المكوّن")"><Icon Name="Trash2" Class="h-4 w-4" /></button>
+                                            </div>
+                                        }
+                                    </div>
+                                }
+
+                                @if (line.Quantity > 0)
+                                {
+                                    var ownSerial = ItemCarriesOwnSerial(line.Components);
+                                    var tracked = line.Components.Where(x => x.TracksSerial).ToList();
+                                    var counted = line.Components.Where(x => !x.TracksSerial).ToList();
+                                    var pasteTarget = EffectivePasteTarget(line);
+                                    <div class="mt-4 grid gap-3 lg:grid-cols-[240px_1fr]">
+                                        <div>
+                                            @if (pasteTarget is not null)
+                                            {
+                                                <span class="@AcqUi.LabelClass">@L.Tr("Coller une liste de N° de série (un par ligne)", "لصق قائمة أرقام تسلسلية (رقم في كل سطر)")</span>
+                                                <select value="@pasteTarget" @onchange='e => line.PasteTarget = e.Value?.ToString() ?? "main"' class="@AcqUi.FieldClass mb-1 text-xs">
+                                                    @if (ownSerial)
+                                                    {
+                                                        <option value="main">@L.Tr("→ N° de série de l’appareil", "→ الرقم التسلسلي للجهاز")</option>
+                                                    }
+                                                    @foreach (var component in tracked)
+                                                    {
+                                                        <option value="@component.Key">→ @(string.IsNullOrEmpty(component.Designation) ? L.Tr("(sans nom)", "(بدون اسم)") : component.Designation)</option>
+                                                    }
+                                                </select>
+                                                <textarea rows="4" dir="ltr" @bind="line.SerialPaste" class="@AcqUi.FieldClass font-mono text-xs"></textarea>
+                                                <button type="button" @onclick="() => ApplySerialPaste(line)" class="mt-1 w-full rounded-lg border border-teal-300 bg-white px-3 py-1.5 text-xs font-black text-teal-800 hover:bg-teal-50">@L.Tr("Répartir sur les lignes", "توزيع على الأسطر")</button>
+                                            }
+                                            else
+                                            {
+                                                <p class="rounded-lg bg-slate-50 p-2 text-xs font-semibold text-slate-500">@L.Tr("Aucun composant avec N° de série.", "لا يوجد مكوّن برقم تسلسلي.")</p>
+                                            }
+                                            @if (counted.Count > 0)
+                                            {
+                                                <p class="mt-2 rounded-lg border border-slate-200 bg-slate-50 p-2 text-[11px] font-semibold text-slate-600">
+                                                    @L.Tr("Par unité, sans N° de série :", "لكل وحدة، دون رقم تسلسلي:") @string.Join(" · ", counted.Select(x => $"{(string.IsNullOrEmpty(x.Designation) ? "…" : x.Designation)} × {Math.Clamp(x.Quantity == 0 ? 1 : x.Quantity, 1, 999)}"))
+                                                </p>
+                                            }
+                                        </div>
+                                        <div class="max-h-80 overflow-auto rounded-xl border border-slate-200 bg-white">
+                                            <table class="w-full text-xs">
+                                                <thead class="sticky top-0 bg-slate-100">
+                                                    <tr>
+                                                        <th class="px-2 py-1.5 text-start">N°</th>
+                                                        @if (ownSerial)
+                                                        {
+                                                            <th class="min-w-[150px] px-2 py-1.5 text-start">@(line.Components.Count > 0 ? L.Tr("S/N — Appareil", "S/N — الجهاز") : L.Tr("N° de série", "الرقم التسلسلي"))</th>
+                                                        }
+                                                        @foreach (var component in tracked)
+                                                        {
+                                                            <th class="min-w-[150px] px-2 py-1.5 text-start">S/N — @(string.IsNullOrEmpty(component.Designation) ? "…" : component.Designation)</th>
+                                                        }
+                                                        <th class="min-w-[130px] px-2 py-1.5 text-start">@L.Tr("N° inventaire (vide = auto)", "رقم الجرد (فارغ = آلي)")</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody>
+                                                    @for (var r = 0; r < Math.Min(line.Quantity, line.Rows.Count); r++)
+                                                    {
+                                                        var unit = line.Rows[r];
+                                                        <tr @key="unit.Key" class="border-t border-slate-100">
+                                                            <td class="px-2 py-1 font-mono">@(r + 1)</td>
+                                                            @if (ownSerial)
+                                                            {
+                                                                <td class="px-2 py-1"><input dir="ltr" value="@unit.SerialNumber" @onchange='e => SetRowSerial(line, unit, "main", e.Value?.ToString())' class="w-full rounded-lg border border-slate-200 px-2 py-1 font-mono" /></td>
+                                                            }
+                                                            @foreach (var component in tracked)
+                                                            {
+                                                                var componentKey = component.Key;
+                                                                <td class="px-2 py-1"><input dir="ltr" value="@RowSerial(unit, componentKey)" @onchange="e => SetRowSerial(line, unit, componentKey, e.Value?.ToString())" class="w-full rounded-lg border border-slate-200 px-2 py-1 font-mono" /></td>
+                                                            }
+                                                            <td class="px-2 py-1"><input dir="ltr" @bind="unit.InventoryNumber" @bind:after="() => Touch(line)" placeholder="INV-…" class="w-full rounded-lg border border-slate-200 px-2 py-1 font-mono" /></td>
+                                                        </tr>
+                                                    }
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                        <p class="lg:col-span-2 text-[11px] text-slate-600">@L.Tr("Pour un clavier, une souris, un chargeur ou une batterie, vous pouvez saisir la référence de modèle dans S/N ; elle peut se répéter entre articles.", "بالنسبة للوحة المفاتيح أو الفأرة أو الشاحن أو البطارية، يمكن إدخال رقم الطراز في خانة S/N وتكراره بين المواد.")</p>
+                                    </div>
+                                }
+                            </div>
+                        }
+                    </section>
+                }
+                <div class="flex flex-wrap gap-2">
+                    <button type="button" @onclick='() => AddExtraLine("equipment")' class="inline-flex items-center gap-1.5 rounded-lg border border-teal-300 bg-white px-3 py-1.5 text-xs font-black text-teal-800 hover:bg-teal-50"><Icon Name="Plus" Class="h-4 w-4" />@L.Tr("Équipement hors O.M", "عتاد خارج أمر التحرك")</button>
+                    <button type="button" @onclick='() => AddExtraLine("consumable")' class="inline-flex items-center gap-1.5 rounded-lg border border-cyan-300 bg-white px-3 py-1.5 text-xs font-black text-cyan-800 hover:bg-cyan-50"><Icon Name="Plus" Class="h-4 w-4" />@L.Tr("Accessoire / consommable", "ملحق / مستهلك")</button>
+                </div>
+            </div>
+        </ChildContent>
+    </AcqModal>
+}
+
+@code {
+    private static string First(params string?[] values) => values.FirstOrDefault(v => !string.IsNullOrEmpty(v)) ?? "";
+}

@@ -1,0 +1,256 @@
+@* Bon de commande de consommables (PurchaseOrderModal de acquisition-parts.jsx). *@
+@using GEMI.Modules.Acquisitions.Core.Features.Orders
+@using GEMI.SharedKernel.Catalog
+@using Microsoft.AspNetCore.Components.Forms
+
+<AcqModal Wide="true" OnClose="OnClose"
+          Title="@(Order is not null ? L.Tr("Modifier le bon de commande", "تعديل سند الطلب") : L.Tr("Acquisition de consommables — bon de commande", "اقتناء المستهلكات — سند الطلب"))"
+          Subtitle="@(Order is not null
+              ? L.Tr($"Mise à jour du bon de commande N° {Order.ReferenceNumber}", $"تحديث بيانات سند الطلب رقم {Order.ReferenceNumber}")
+              : L.Tr("Saisie structurée par catégorie, marque et caractéristiques techniques.", "إدخال منهجي حسب الصنف، العلامة والخصائص والمواصفات التقنية."))">
+    <Footer>
+        <button type="button" @onclick="OnClose" class="rounded-xl border border-slate-300 px-4 py-2 text-sm font-bold">@L.Tr("Annuler", "إلغاء")</button>
+        <button type="button" disabled="@Saving" @onclick="Submit" class="inline-flex items-center gap-2 rounded-xl bg-cyan-700 px-5 py-2 text-sm font-black text-white disabled:opacity-50">
+            <Icon Name="Save" Class="h-4 w-4" />@(Saving ? L.Tr("Enregistrement...", "جاري الحفظ...")
+                : Order is not null ? L.Tr("Enregistrer les modifications", "حفظ التعديلات")
+                : existingStockMode ? L.Tr("Lier sans modifier le stock", "ربط السند دون زيادة المخزون")
+                : L.Tr("Enregistrer et entrer en stock", "حفظ وإدخال إلى المخزون"))
+        </button>
+    </Footer>
+    <ChildContent>
+        @if (Order is null && UnlinkedReceipts.Count > 0)
+        {
+            <div class="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs font-bold text-amber-950">
+                <label class="flex items-center gap-2 cursor-pointer">
+                    <input type="checkbox" checked="@existingStockMode" @onchange="e => { existingStockMode = e.Value is true; selectedReceipts = new(); error = string.Empty; }" />
+                    @L.Tr("Rattacher ce bon aux consommables déjà importés, sans nouvelle entrée en stock", "ربط سند الطلب بمستهلكات مستوردة سابقا دون إضافة كمية جديدة للمخزون")
+                </label>
+            </div>
+        }
+        @if (!existingStockMode)
+        {
+            <div class="mb-4 p-3 bg-cyan-50 border border-cyan-200/80 rounded-xl flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                    <Icon Name="Upload" Class="h-4 w-4 text-cyan-700" />
+                    <span class="text-xs font-bold text-cyan-900">@L.Tr("Importer les articles du bon de commande depuis un fichier Excel ou Word", "استيراد مواد سند الطلب من ملف Word أو Excel")</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <a href="@AcqImport.TemplateUrl("bon_de_commande", "xlsx", L.IsAr)" download class="flex items-center gap-1 px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold rounded-lg transition shadow-2xs">
+                        <Icon Name="FileSpreadsheet" Class="h-3.5 w-3.5" /><span>@L.Tr("Modèle Excel", "نموذج Excel")</span>
+                    </a>
+                    <a href="@AcqImport.TemplateUrl("bon_de_commande", "docx", L.IsAr)" download class="flex items-center gap-1 px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold rounded-lg transition shadow-2xs">
+                        <Icon Name="FileText" Class="h-3.5 w-3.5" /><span>@L.Tr("Modèle Word", "نموذج Word")</span>
+                    </a>
+                    <label class="flex items-center gap-1 px-3 py-1 bg-slate-800 hover:bg-slate-700 text-white text-[11px] font-bold rounded-lg cursor-pointer transition shadow-2xs">
+                        <Icon Name="Upload" Class="h-3.5 w-3.5" /><span>@L.Tr("Choisir fichier...", "اختيار ملف...")</span>
+                        <InputFile accept=".xlsx, .xls, .docx, .doc" class="hidden" OnChange="ImportFileAsync" />
+                    </label>
+                </div>
+            </div>
+        }
+        @if (!string.IsNullOrEmpty(importMessage))
+        {
+            <div class="mb-3 p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center gap-1.5">
+                <Icon Name="CheckCircle2" Class="h-4 w-4 shrink-0 text-emerald-600" /><span>@importMessage</span>
+            </div>
+        }
+        <div class="grid gap-4 sm:grid-cols-6">
+            <label class="sm:col-span-2"><span class="@AcqUi.LabelClass">@L.Tr("N° bon de commande", "رقم سند الطلب") *</span><input dir="ltr" @bind="form.ReferenceNumber" placeholder="12/2026" class="@AcqUi.FieldClass font-mono" /></label>
+            <label class="sm:col-span-2"><span class="@AcqUi.LabelClass">@L.Tr("Date", "التاريخ")</span><input type="date" value="@form.ReferenceDate" @onchange="e => form.ReferenceDate = e.Value?.ToString() ?? string.Empty" class="@AcqUi.FieldClass" /></label>
+            <label><span class="@AcqUi.LabelClass">@L.Tr("TVA %", "الرسم %")</span><input type="number" min="0" max="100" step="0.01" @bind="form.VatRate" class="@AcqUi.FieldClass text-center font-mono" /></label>
+            <label><span class="@AcqUi.LabelClass">@L.Tr("Remise %", "التخفيض %")</span><input type="number" min="0" max="100" step="0.01" @bind="form.DiscountRate" class="@AcqUi.FieldClass text-center font-mono" /></label>
+            <label class="sm:col-span-3"><span class="@AcqUi.LabelClass">@L.Tr("Fournisseur", "المورد")</span><input @bind="form.SupplierName" placeholder="@L.Tr("ex. EURL High Tech Solutions", "مثال: شركة التجهيزات المكتبية")" class="@AcqUi.FieldClass" /></label>
+            <label class="sm:col-span-3"><span class="@AcqUi.LabelClass">@L.Tr("N° facture", "رقم الفاتورة")</span><input dir="ltr" @bind="form.InvoiceNumber" placeholder="FAC-2026-089" class="@AcqUi.FieldClass font-mono" /></label>
+            <label class="sm:col-span-6"><span class="@AcqUi.LabelClass">@L.Tr("Observations / Notes", "ملاحظات")</span><input @bind="form.Notes" class="@AcqUi.FieldClass" /></label>
+        </div>
+
+        @if (!string.IsNullOrEmpty(error))
+        {
+            <div class="mt-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-bold text-rose-800">@error</div>
+        }
+
+        @if (existingStockMode && Order is null)
+        {
+            var term = receiptSearch.Trim().ToLowerInvariant();
+            <div class="mt-6 space-y-3">
+                <p class="text-xs font-bold text-amber-900">@(L.Tr($"{selectedReceipts.Count} ligne(s) sélectionnée(s). Les quantités restent inchangées.", $"تم اختيار {selectedReceipts.Count} رصيد. لن تتغير الكميات المسجلة."))</p>
+                <input @bind="receiptSearch" @bind:event="oninput" placeholder="@L.Tr("Rechercher un code ou une désignation", "ابحث بالرمز أو التسمية")" class="@AcqUi.FieldClass" />
+                <div class="max-h-72 overflow-y-auto rounded-xl border border-slate-200 bg-white">
+                    @foreach (var receipt in UnlinkedReceipts.Where(r => $"{r.Code} {r.Designation}".ToLowerInvariant().Contains(term)))
+                    {
+                        var receiptId = receipt.Id;
+                        var selected = selectedReceipts.FirstOrDefault(r => r.Id == receiptId);
+                        <div class="flex flex-wrap items-center gap-3 border-b border-slate-100 px-3 py-2 text-xs">
+                            <label class="flex min-w-0 flex-1 items-center gap-2 cursor-pointer">
+                                <input type="checkbox" checked="@(selected is not null)" @onchange="e => ToggleReceipt(receiptId, e.Value is true)" />
+                                <span class="font-mono font-bold text-cyan-800">@receipt.Code</span>
+                                <span class="truncate">@receipt.Designation</span>
+                                <span class="shrink-0 font-mono">× @AcqUi.Qty(receipt.Quantity)</span>
+                            </label>
+                            @if (selected is not null)
+                            {
+                                <label class="flex items-center gap-2">
+                                    <span>@L.Tr("P.U HT", "السعر الأحادي")</span>
+                                    <input type="number" min="0" step="0.01" @bind="selected.UnitPrice" class="w-28 rounded-lg border border-slate-300 px-2 py-1 font-mono" />
+                                </label>
+                            }
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+
+        @if (!existingStockMode)
+        {
+            var totals = Totals;
+            <div class="mt-6">
+                <div class="mb-3 flex items-center justify-between">
+                    <div>
+                        <h3 class="font-black text-slate-800 text-base">@L.Tr("Articles commandés (détails par catégorie)", "المواد المطلوبة (مفصلة حسب الصنف)")</h3>
+                        <p class="text-xs text-slate-500">@L.Tr("Choisissez la catégorie pour renseigner la marque et les caractéristiques techniques associées.", "حدد الصنف لتعبئة العلامة والخصائص التقنية المرافقة له.")</p>
+                    </div>
+                    @if (Order is null)
+                    {
+                        <button type="button" @onclick="() => lines.Add(NewLine())" class="inline-flex items-center gap-1.5 rounded-xl border border-cyan-300 bg-cyan-50 px-3 py-1.5 text-xs font-black text-cyan-800 hover:bg-cyan-100 transition shadow-2xs">
+                            <Icon Name="Plus" Class="h-4 w-4" />@L.Tr("Ajouter un élément", "إضافة عنصر")
+                        </button>
+                    }
+                </div>
+
+                <div class="space-y-4">
+                    @for (var index = 0; index < lines.Count; index++)
+                    {
+                        var line = lines[index];
+                        var category = CategoryOf(line);
+                        var fields = FieldsFor(category);
+                        var articles = Consumables.Where(a => string.IsNullOrEmpty(line.CategoryId) || a.CategoryId == line.CategoryId).ToList();
+                        var categoryLabel = CategoryLabel(category);
+                        <section @key="line.Key" class="rounded-2xl border-2 border-cyan-200 bg-cyan-50/20 p-4 space-y-3.5 transition shadow-2xs">
+                            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-cyan-100 pb-2.5">
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <span class="flex h-7 w-7 items-center justify-center rounded-lg bg-cyan-700 font-mono text-xs font-black text-white">@AcqUi.Pad2(index + 1)</span>
+                                    <span class="text-xs font-black text-slate-800">
+                                        @L.Tr("Élément N°", "العنصر رقم") @(index + 1)
+                                        @if (categoryLabel.Length > 0)
+                                        {
+                                            <span class="text-cyan-700"> (@categoryLabel)</span>
+                                        }
+                                    </span>
+                                </div>
+                                @if (Order is null && lines.Count > 1)
+                                {
+                                    <button type="button" @onclick="() => lines.Remove(line)" class="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-bold text-rose-600 hover:bg-rose-50 transition" title="@L.Tr("Supprimer cette ligne", "حذف هذا السطر")">
+                                        <Icon Name="Trash2" Class="h-3.5 w-3.5" /><span>@L.Tr("Supprimer", "حذف")</span>
+                                    </button>
+                                }
+                            </div>
+
+                            <div class="grid gap-3 sm:grid-cols-2">
+                                <div>
+                                    <span class="@AcqUi.LabelClass">@L.Tr("1. Catégorie de consommables", "1. صنف المستهلكات") *</span>
+                                    <select value="@line.CategoryId" @onchange="e => ChangeCategory(line, e.Value?.ToString())" class="@AcqUi.FieldClass font-bold" disabled="@(Order is not null)">
+                                        <option value="">@L.Tr("— Choisir une catégorie —", "— اختر صنف المادة —")</option>
+                                        <CategoryOptions Categories="ConsumableCategories" IsConsumable="true" IncludeCode="true" />
+                                    </select>
+                                </div>
+                                <div>
+                                    <span class="@AcqUi.LabelClass">@L.Tr("2. Article du catalogue / Nouvelle référence", "2. مادة من المخزون أو مادة جديدة")</span>
+                                    <select value="@line.ConsumableId" @onchange="e => SelectArticle(line, e.Value?.ToString())" class="@AcqUi.FieldClass" disabled="@(Order is not null)">
+                                        <option value="">@L.Tr("— Nouvel article dans cette catégorie —", "— مادة جديدة في هذا الصنف —")</option>
+                                        @foreach (var article in articles)
+                                        {
+                                            <option value="@article.Id">@article.Code — @article.Designation</option>
+                                        }
+                                    </select>
+                                </div>
+                            </div>
+
+                            <div class="grid gap-3 sm:grid-cols-12">
+                                <div class="sm:col-span-3">
+                                    <span class="@AcqUi.LabelClass">@L.Tr("Marque / Fabricant", "العلامة / المصنّع") *</span>
+                                    <input value="@line.Brand" @onchange="e => ChangeBrand(line, e.Value?.ToString())" placeholder="@L.Tr("ex. HP, Canon, Kingston, Legrand...", "مثال: HP، Canon، Kingston...")" class="@AcqUi.FieldClass" />
+                                </div>
+                                <div class="sm:col-span-6">
+                                    <span class="@AcqUi.LabelClass">@L.Tr("Désignation complète de l’élément", "تسمية العنصر الكاملة") *</span>
+                                    <input @bind="line.Designation" placeholder="@L.Tr("ex. Cartouche Toner HP LaserJet 05A Noir", "مثال: خرطوشة حبر HP LaserJet 05A أسود...")" class="@AcqUi.FieldClass" />
+                                </div>
+                                <div class="sm:col-span-3">
+                                    <span class="@AcqUi.LabelClass">@L.Tr("Unité de mesure", "وحدة القياس")</span>
+                                    <select @bind="line.UnitOfMeasure" class="@AcqUi.FieldClass">
+                                        @foreach (var unit in Units)
+                                        {
+                                            <option value="@unit">@PeopleAndUnits.UnitName(unit, L.IsAr ? "ar" : "fr")</option>
+                                        }
+                                    </select>
+                                </div>
+                            </div>
+
+                            @if (category is not null && fields.Count > 0)
+                            {
+                                <div class="rounded-xl border border-cyan-200/80 bg-white/90 p-3.5 space-y-2">
+                                    <div class="flex items-center justify-between">
+                                        <span class="text-xs font-black text-cyan-950 flex items-center gap-1.5">
+                                            <span class="inline-block h-2 w-2 rounded-full bg-cyan-600"></span>
+                                            @(L.Tr($"Détails et spécifications techniques ({categoryLabel})", $"الخصائص والمواصفات التقنية الخاصة بـ ({categoryLabel})"))
+                                        </span>
+                                        <span class="text-[10px] font-bold text-cyan-700 bg-cyan-50 border border-cyan-200 px-2 py-0.5 rounded-full">@fields.Count @L.Tr("champs selon la catégorie", "مواصفات حسب الصنف")</span>
+                                    </div>
+                                    <div class="grid gap-2.5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
+                                        @foreach (var field in fields)
+                                        {
+                                            var fieldKey = field.Key;
+                                            var label = L.IsAr ? field.LabelAr : (string.IsNullOrEmpty(field.LabelFr) ? field.LabelAr : field.LabelFr);
+                                            <label class="block">
+                                                <span class="mb-1 block text-[11px] font-bold text-slate-700 truncate" title="@label">
+                                                    @label
+                                                    @if (!string.IsNullOrEmpty(field.Unit))
+                                                    {
+                                                        <span class="ms-1 font-normal text-slate-400">(@field.Unit)</span>
+                                                    }
+                                                </span>
+                                                <input type="@(field.Type == "number" ? "number" : field.Type == "date" ? "date" : "text")"
+                                                       value="@line.Metadata.GetValueOrDefault(fieldKey, "")" @onchange="e => ChangeMetadata(line, fieldKey, e.Value?.ToString())"
+                                                       placeholder="@(L.IsAr ? "اختياري" : "Facultatif")"
+                                                       class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 outline-none focus:border-cyan-600 focus:ring-1 focus:ring-cyan-100" />
+                                            </label>
+                                        }
+                                    </div>
+                                </div>
+                            }
+
+                            <div class="grid gap-3 sm:grid-cols-12 items-end pt-1">
+                                <div class="sm:col-span-4">
+                                    <span class="@AcqUi.LabelClass">@L.Tr("Quantité", "الكمية") *</span>
+                                    @if (Order is not null)
+                                    {
+                                        <span class="block pt-2 font-mono font-bold text-slate-800">@AcqUi.Qty(line.Quantity)</span>
+                                    }
+                                    else
+                                    {
+                                        <input type="number" min="1" @bind="line.Quantity" class="@AcqUi.FieldClass text-center font-mono" />
+                                    }
+                                </div>
+                                <div class="sm:col-span-4">
+                                    <span class="@AcqUi.LabelClass">@L.Tr("Prix unitaire HT (DZD)", "السعر الأحادي خارج الرسم") *</span>
+                                    <input type="number" min="0" step="0.01" @bind="line.UnitPrice" class="@AcqUi.FieldClass text-center font-mono" />
+                                </div>
+                                <div class="sm:col-span-4">
+                                    <span class="@AcqUi.LabelClass">@L.Tr("Sous-total HT", "المجموع الفرعي")</span>
+                                    <div class="rounded-xl border border-slate-200 bg-white px-3 py-2 text-end font-mono text-sm font-black text-cyan-900" dir="ltr">@AcqUi.Money(line.Quantity * line.UnitPrice) DZD</div>
+                                </div>
+                            </div>
+                        </section>
+                    }
+                </div>
+
+                <dl class="ms-auto mt-5 grid max-w-sm grid-cols-2 gap-1.5 rounded-2xl border border-slate-200 bg-slate-50/70 p-4 text-sm">
+                    <dt class="font-semibold text-slate-600">@L.Tr("Total brut", "المجموع الخام")</dt><dd class="text-end font-mono" dir="ltr">@AcqUi.Money(totals.Gross) DZD</dd>
+                    <dt class="font-semibold text-slate-600">@L.Tr("Remise", "التخفيض") (@AcqUi.Qty(form.DiscountRate)%)</dt><dd class="text-end font-mono text-rose-600" dir="ltr">- @AcqUi.Money(totals.Gross - totals.Ht) DZD</dd>
+                    <dt class="font-semibold text-slate-600">@L.Tr("Total HT net", "المجموع الصافي خارج الرسم")</dt><dd class="text-end font-mono font-bold" dir="ltr">@AcqUi.Money(totals.Ht) DZD</dd>
+                    <dt class="font-semibold text-slate-600">@L.Tr("TVA", "الرسم على القيمة المضافة") (@AcqUi.Qty(form.VatRate)%)</dt><dd class="text-end font-mono" dir="ltr">@AcqUi.Money(totals.Vat) DZD</dd>
+                    <dt class="border-t border-slate-300 pt-1 font-black text-slate-900">@L.Tr("Total TTC", "المجموع بكل الرسوم")</dt><dd class="border-t border-slate-300 pt-1 text-end font-mono font-black text-cyan-900 text-base" dir="ltr">@AcqUi.Money(totals.Ttc) DZD</dd>
+                </dl>
+            </div>
+        }
+    </ChildContent>
+</AcqModal>

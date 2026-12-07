@@ -1,0 +1,147 @@
+@* Dossier administratif et dotation d'une personne (MODAL: PERSON DOSSIER de settings/page.jsx). *@
+@using GEMI.Modules.Organisation.Core.Features.Settings
+
+<div class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl w-[86vw] max-w-[1100px] max-h-[92vh] overflow-y-auto shadow-2xl border border-slate-200">
+        <div class="sticky top-0 bg-white z-10 px-6 py-4 border-b flex items-center justify-between">
+            <div>
+                <div class="flex items-center gap-2">
+                    <span class="p-1.5 rounded-lg bg-teal-50 text-teal-700"><Icon Name="Users" Class="h-5 w-5" /></span>
+                    <h3 class="font-black text-slate-900 text-lg">
+                        @L.Tr("Dossier administratif & dotation", "الملف الإداري وسجل العهدة") — @(string.IsNullOrEmpty(Person.FullNameAr) ? $"{Person.LastName} {Person.FirstName}" : Person.FullNameAr)
+                    </h3>
+                </div>
+                <p class="text-xs text-slate-500 mt-1">
+                    @Person.Matricule · @(L.IsAr ? Person.StructureNameAr : Person.StructureNameFr) · @(Person.IsUnitHead ? (L.IsAr ? "رئيس المصلحة" : "Chef de service") : (L.IsAr ? "موظف" : "Membre"))
+                </p>
+            </div>
+            <button type="button" @onclick="OnClose" class="p-2 rounded-xl text-slate-400 hover:bg-slate-100 hover:text-slate-800"><Icon Name="X" Class="h-5 w-5" /></button>
+        </div>
+
+        <div class="p-6 space-y-6">
+            @if (Loading)
+            {
+                <div class="py-12 text-center text-slate-400 font-bold">@L.Tr("Chargement du dossier...", "جاري تحميل ملف الفرد...")</div>
+            }
+            else
+            {
+                <section>
+                    <div class="flex items-center justify-between mb-3">
+                        <h4 class="font-black text-slate-900 text-sm flex items-center gap-2">
+                            <span class="h-2 w-2 rounded-full bg-emerald-500"></span>
+                            <span>@L.Tr("Équipements actuellement en dotation", "العتاد الموجود حاليًا في العهدة")</span>
+                        </h4>
+                        <span class="text-xs font-mono font-bold bg-emerald-50 text-emerald-800 px-2.5 py-0.5 rounded-full border border-emerald-200">
+                            @Dossier.AssignedEquipment.Count @L.Tr("unités", "عتاد")
+                        </span>
+                    </div>
+                    @if (Dossier.AssignedEquipment.Count == 0)
+                    {
+                        <p class="rounded-xl bg-slate-50 p-4 text-center text-xs text-slate-400 font-medium">@L.Tr("Aucun équipement actuellement en dotation pour ce personnel", "لا يوجد عتاد في عهدة هذا الفرد حالياً")</p>
+                    }
+                    else
+                    {
+                        <div class="grid sm:grid-cols-2 gap-3">
+                            @foreach (var item in Dossier.AssignedEquipment)
+                            {
+                                <div @key="item.Id" class="rounded-xl border border-emerald-200 bg-emerald-50/40 p-3.5">
+                                    <div class="flex items-center justify-between">
+                                        <span class="font-mono text-xs font-black text-emerald-800 bg-white px-2 py-0.5 rounded border border-emerald-200" dir="ltr">@item.InventoryNumber</span>
+                                        @if (!string.IsNullOrEmpty(item.DocumentNumber))
+                                        {
+                                            <span class="text-[11px] font-mono font-bold text-slate-500">C12 N° @DocumentDisplay.C12DisplayNumber(item.DocumentNumber)</span>
+                                        }
+                                    </div>
+                                    <div class="font-bold text-sm text-slate-900 mt-2">@item.Designation</div>
+                                    <div class="text-xs text-slate-500 mt-1">
+                                        @string.Join(" · ", new[] { item.Brand, item.Model, string.IsNullOrEmpty(item.SerialNumber) ? null : $"S/N: {item.SerialNumber}" }.Where(v => !string.IsNullOrEmpty(v)))
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    }
+                </section>
+
+                <section>
+                    <div class="flex items-center justify-between mb-3">
+                        <h4 class="font-black text-slate-900 text-sm flex items-center gap-2">
+                            <span class="h-2 w-2 rounded-full bg-blue-500"></span>
+                            <span>@L.Tr("Bons C12 associés", "سندات C12 المرتبطة")</span>
+                        </h4>
+                        <span class="text-xs font-mono font-bold bg-blue-50 text-blue-800 px-2.5 py-0.5 rounded-full border border-blue-200">
+                            @Dossier.PersonnelDocuments.Count @L.Tr("documents", "سندات")
+                        </span>
+                    </div>
+                    @if (Dossier.PersonnelDocuments.Count == 0)
+                    {
+                        <p class="rounded-xl bg-slate-50 p-4 text-center text-xs text-slate-400 font-medium">@L.Tr("Aucun document C12 associé", "لا توجد سندات C12 مرتبطة بهذا الفرد")</p>
+                    }
+                    else
+                    {
+                        <div class="flex flex-wrap gap-2.5">
+                            @foreach (var doc in Dossier.PersonnelDocuments)
+                            {
+                                <a @key="doc.Id" href="@($"/documents?docId={Uri.EscapeDataString(doc.Id)}")"
+                                   class="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold hover:border-teal-500 hover:text-teal-700 shadow-xs transition">
+                                    <span class="font-mono text-teal-800" dir="ltr">@DocumentDisplay.FormatNumber(doc.Number)</span>
+                                    <span class="text-slate-400">·</span>
+                                    <span>@(string.IsNullOrEmpty(doc.Title) ? doc.Type : doc.Title)</span>
+                                    <span class="rounded px-1.5 py-0.5 text-[10px] bg-slate-100 text-slate-600">@doc.Status</span>
+                                </a>
+                            }
+                        </div>
+                    }
+                </section>
+
+                <section>
+                    <h4 class="font-black text-slate-900 text-sm mb-3 flex items-center gap-2">
+                        <span class="h-2 w-2 rounded-full bg-slate-400"></span>
+                        <span>@L.Tr("Historique des mouvements de matériel", "سجل حركات العتاد (إسناد / استرجاع)")</span>
+                    </h4>
+                    @if (Dossier.EquipmentHistory.Count == 0)
+                    {
+                        <p class="rounded-xl bg-slate-50 p-4 text-center text-xs text-slate-400 font-medium">@L.Tr("Aucun historique de mouvement", "لا توجد حركات عتاد مسجلة")</p>
+                    }
+                    else
+                    {
+                        <div class="overflow-x-auto rounded-xl border border-slate-200">
+                            <table class="w-full text-xs text-start">
+                                <thead class="bg-slate-50 text-slate-600 font-bold">
+                                    <tr>
+                                        <th class="p-2.5 text-start">@L.Tr("Équipement", "العتاد")</th>
+                                        <th class="p-2.5 text-center">@L.Tr("Type de mouvement", "نوع الحركة")</th>
+                                        <th class="p-2.5 text-center">@L.Tr("Période", "الفترة")</th>
+                                        <th class="p-2.5 text-center">C12</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-slate-100">
+                                    @foreach (var item in Dossier.EquipmentHistory)
+                                    {
+                                        <tr @key="item.Id" class="hover:bg-slate-50/70">
+                                            <td class="p-2.5">
+                                                <div class="font-mono font-bold text-slate-900" dir="ltr">@item.InventoryNumber</div>
+                                                <div class="text-[11px] text-slate-500">@item.Designation</div>
+                                            </td>
+                                            <td class="p-2.5 text-center">
+                                                <span class="@($"px-2 py-0.5 rounded text-[10px] font-black {(item.AssignmentType == "ASSIGNMENT" ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800")}")">@item.AssignmentType</span>
+                                            </td>
+                                            <td class="p-2.5 text-center font-mono text-slate-600" dir="ltr">@item.EffectiveFrom → @(item.EffectiveTo ?? L.Tr("en cours", "مستمر"))</td>
+                                            <td class="p-2.5 text-center font-mono font-bold text-teal-800" dir="ltr">@(item.DocumentNumber ?? "—")</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                </section>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public PersonRow Person { get; set; } = default!;
+    [Parameter, EditorRequired] public PersonDossier Dossier { get; set; } = default!;
+    [Parameter] public bool Loading { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+}

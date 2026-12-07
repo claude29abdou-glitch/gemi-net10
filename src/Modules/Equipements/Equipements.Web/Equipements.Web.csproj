@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+  <PropertyGroup>
+    <RootNamespace>GEMI.Modules.Equipements.Web</RootNamespace>
+    <AssemblyName>GEMI.Modules.Equipements.Web</AssemblyName>
+    <AddRazorSupportForMvc>true</AddRazorSupportForMvc>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="QRCoder" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\Shared\GEMI.SharedUI\GEMI.SharedUI.csproj" />
+    <ProjectReference Include="..\Equipements.Core\Equipements.Core.csproj" />
+    <ProjectReference Include="..\Equipements.Contracts\Equipements.Contracts.csproj" />
+    <ProjectReference Include="..\..\Identite\Identite.Contracts\Identite.Contracts.csproj" />
+    <ProjectReference Include="..\..\Organisation\Organisation.Contracts\Organisation.Contracts.csproj" />
+  </ItemGroup>
+</Project>

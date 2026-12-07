@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>GEMI.Modules.Acquisitions.Core</RootNamespace>
+    <AssemblyName>GEMI.Modules.Acquisitions.Core</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="GEMI.Modules.Acquisitions.Web" />
+    <InternalsVisibleTo Include="Acquisitions.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\Shared\GEMI.SharedKernel\GEMI.SharedKernel.csproj" />
+    <ProjectReference Include="..\Acquisitions.Contracts\Acquisitions.Contracts.csproj" />
+    <ProjectReference Include="..\..\Identite\Identite.Contracts\Identite.Contracts.csproj" />
+    <ProjectReference Include="..\..\Organisation\Organisation.Contracts\Organisation.Contracts.csproj" />
+    <ProjectReference Include="..\..\Equipements\Equipements.Contracts\Equipements.Contracts.csproj" />
+    <ProjectReference Include="..\..\Consommables\Consommables.Contracts\Consommables.Contracts.csproj" />
+    <ProjectReference Include="..\..\Documents\Documents.Contracts\Documents.Contracts.csproj" />
+  </ItemGroup>
+</Project>

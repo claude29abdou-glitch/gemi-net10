@@ -1,0 +1,56 @@
+{
+  "name": "logeci-web",
+  "version": "1.0.10",
+  "private": true,
+  "type": "module",
+  "description": "LOGECI - Logiciel de Gestion des Équipements et Consommables Informatiques | برمجية تسيير تجهيزات ومستهلكات الإعلام الآلي",
+  "scripts": {
+    "dev": "next dev --webpack -p 3005",
+    "build": "next build --webpack",
+    "start": "next start -p 3005",
+    "lint": "eslint src scripts",
+    "test": "node scripts/run-tests.mjs",
+    "test:locations": "node scripts/test-location-persistence.mjs",
+    "test:c12-display": "node scripts/test-c12-display.mjs",
+    "test:composite-lot": "node scripts/test-composite-c12-lot.mjs",
+    "test:c12-immediate": "node scripts/test-c12-immediate.mjs",
+    "test:c11-batch": "node scripts/test-c11-batch.mjs",
+    "test:lan": "node scripts/test-lan-sharing.mjs",
+    "test:security-backup": "node scripts/test-security-backup.mjs",
+    "test:sync": "node scripts/test-sync-engine.mjs",
+    "backup:daily": "node scripts/backup-daily.mjs",
+    "backup:schedule": "powershell -ExecutionPolicy Bypass -File scripts/install-daily-backup.ps1",
+    "db:restore": "node scripts/restore-backup.mjs",
+    "desktop-icon": "powershell -ExecutionPolicy Bypass -File scripts/create-desktop-shortcut.ps1",
+    "models:generate": "node scripts/generate-static-models.mjs",
+    "test:import": "node scripts/test-import-roundtrip.mjs",
+    "sqlserver:build": "node scripts/test-sqlserver-build.mjs",
+    "db:seed": "node scripts/seed.mjs",
+    "db:catalog": "node scripts/seed-catalog.mjs"
+  },
+  "dependencies": {
+    "better-sqlite3": "^13.1.1",
+    "clsx": "^2.1.1",
+    "date-fns": "^4.1.0",
+    "exceljs": "4.4.0",
+    "lucide-react": "^1.72.0",
+    "mssql": "^12.7.14",
+    "next": "16.4.6",
+    "qrcode": "^1.5.4",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "tailwind-merge": "^3.6.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.5",
+    "eslint": "^10",
+    "eslint-config-next": "16.4.6",
+    "sharp": "^0.35.5",
+    "tailwindcss": "^4.3.5"
+  },
+  "overrides": {
+    "exceljs": {
+      "uuid": "^11.1.1"
+    }
+  }
+}

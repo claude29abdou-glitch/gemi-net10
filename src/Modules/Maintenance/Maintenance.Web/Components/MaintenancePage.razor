@@ -1,0 +1,255 @@
+@* Maintenance : bon de dépôt → maintenance interne → réparation, irréparable ou C7 externe (ex-app/maintenance/page.jsx). *@
+@implements IDisposable
+@using GEMI.Modules.Documents.Core.Features.Registry
+@using GEMI.Modules.Documents.Web.Components
+@using GEMI.Modules.Maintenance.Core.Features.Cases
+@using GEMI.SharedKernel.Events
+@using GEMI.SharedKernel.Security
+@using Microsoft.JSInterop
+@inject IDispatcher Dispatcher
+@inject ICurrentUser CurrentUser
+@inject IDataChangeNotifier DataChanges
+@inject ConfirmService Confirm
+@inject IJSRuntime JS
+
+<ConfirmHost />
+
+<div class="space-y-6" dir="@L.Direction">
+    <div class="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:flex-row lg:items-center lg:justify-between">
+        <div class="flex items-center gap-3">
+            <div class="flex h-11 w-11 items-center justify-center rounded-xl bg-amber-600 text-white shadow-md"><Icon Name="Wrench" Class="h-5 w-5" /></div>
+            <div>
+                <h1 class="text-2xl font-black text-slate-800">@L.Tr("Maintenance", "الصيانة والتصليح")</h1>
+                <p class="text-sm text-slate-500">
+                    @L.Tr("Bon de dépôt → maintenance interne → réparation, irréparable, ou C7 vers une structure externe",
+                          "وصل الإيداع ← صيانة داخلية ← إصلاح أو غير قابل للإصلاح أو C7 للتصليح الخارجي")
+                </p>
+            </div>
+        </div>
+        <div class="flex flex-wrap gap-2">
+            <button type="button" @onclick="() => LoadCasesAsync()" class="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50">
+                <Icon Name="RefreshCw" Class="@($"h-4 w-4 {(loading ? "animate-spin" : "")}")" />@L.Tr("Actualiser", "تحديث")
+            </button>
+            @if (canRepair)
+            {
+                <button type="button" @onclick='() => OpenModal("deposit", null)' class="inline-flex items-center gap-2 rounded-xl bg-amber-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-amber-700">
+                    <Icon Name="Plus" Class="h-4 w-4" />@L.Tr("Nouveau dépôt", "إيداع جديد")
+                </button>
+            }
+        </div>
+    </div>
+
+    <div class="flex flex-wrap gap-2">
+        @foreach (var (id, label, count) in new[]
+        {
+            ("open", L.Tr("En maintenance", "قيد الصيانة"), OpenCount),
+            ("closed", L.Tr("Clôturés", "المغلقة"), ClosedCount),
+            ("all", L.Tr("Tous", "الكل"), OpenCount + ClosedCount),
+        })
+        {
+            <button type="button" @onclick="() => SetTab(id)"
+                    class="inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-black @(tab == id ? "border-amber-600 bg-amber-600 text-white" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50")">
+                @label<span class="rounded-full px-2 text-xs @(tab == id ? "bg-white/20" : "bg-slate-100")">@count</span>
+            </button>
+        }
+    </div>
+
+    @if (!string.IsNullOrEmpty(feedbackMessage))
+    {
+        <div class="flex items-center gap-3 rounded-xl border p-4 text-sm font-bold @(feedbackType == "success" ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-rose-200 bg-rose-50 text-rose-800")">
+            <Icon Name="@(feedbackType == "success" ? "CheckCircle2" : "AlertCircle")" Class="h-5 w-5" /><span>@feedbackMessage</span>
+        </div>
+    }
+
+    @if (!loading && cases.Count == 0)
+    {
+        <div class="rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center">
+            <Icon Name="Wrench" Class="mx-auto h-10 w-10 text-slate-300" />
+            <p class="mt-3 font-bold text-slate-600">@L.Tr("Aucun dossier de maintenance.", "لا يوجد أي ملف صيانة.")</p>
+        </div>
+    }
+
+    <div class="space-y-4">
+        @foreach (var caseRow in cases)
+        {
+            var row = caseRow;
+            <article @key="row.Id" class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                <div class="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+                    <div class="space-y-1">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <h3 class="text-lg font-black text-slate-900">@row.Designation</h3>
+                            <span class="font-mono text-sm font-bold text-slate-500" dir="ltr">@row.InventoryNumber</span>
+                            <span class="rounded-full border px-2.5 py-0.5 text-[11px] font-black @CaseFormFields.StatusStyle(row.Status)">@CaseFormFields.StatusLabel(row.Status, L.IsAr)</span>
+                        </div>
+                        <p class="text-xs font-semibold text-slate-500">
+                            @L.Tr("Bon de dépôt N°", "وصل الإيداع رقم") <b dir="ltr">@row.DepositNumber</b> @L.Tr("du", "بتاريخ") <span dir="ltr">@DateFormat.Date(row.DepositedAt)</span>
+                            @if (!string.IsNullOrEmpty(row.SerialNumber))
+                            {
+                                <text> · @L.Tr("N° série", "الرقم التسلسلي") </text><span dir="ltr" class="font-mono">@row.SerialNumber</span>
+                            }
+                        </p>
+                        <p class="text-xs font-semibold text-slate-600">
+                            @L.Tr("Dépositaire", "المودع") : @(string.IsNullOrEmpty(row.DepositorName) ? "—" : row.DepositorName)@(string.IsNullOrEmpty(row.HolderPosition) ? "" : $" · {row.HolderPosition}")
+                        </p>
+                        <p class="text-sm text-slate-800"><b>@L.Tr("Panne", "العطل") :</b> @row.FaultDescription</p>
+                        @if (!string.IsNullOrEmpty(row.ExternalService))
+                        {
+                            <p class="text-xs text-slate-600"><b>@L.Tr("Service externe", "المصلحة الخارجية") :</b> @row.ExternalService — @row.ExternalReason</p>
+                        }
+                        @if (!string.IsNullOrEmpty(row.InterventionSummary))
+                        {
+                            <p class="text-xs text-emerald-800"><b>@L.Tr("Intervention", "التدخل") :</b> @row.InterventionSummary</p>
+                        }
+                        @if (!string.IsNullOrEmpty(row.IrreparableReport))
+                        {
+                            <p class="text-xs text-rose-800"><b>@L.Tr("Rapport d’irréparabilité", "تقرير عدم الإصلاح") :</b> @row.IrreparableReport</p>
+                        }
+                    </div>
+                    <div class="flex flex-wrap gap-2 lg:max-w-[46%] lg:justify-end">
+                        @if (canRepair)
+                        {
+                            <button type="button" @onclick='() => OpenModal("edit_case", row)' class="inline-flex items-center gap-1.5 rounded-xl border border-teal-300 bg-teal-50 px-3 py-2 text-xs font-bold text-teal-800 hover:bg-teal-100">
+                                <Icon Name="Pencil" Class="h-4 w-4" />@L.Tr("Corriger les documents", "تصحيح السندات")
+                            </button>
+                            <button type="button" disabled="@saving" @onclick="() => DeleteCase(row)" class="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-800 hover:bg-rose-100 disabled:opacity-50">
+                                <Icon Name="Trash2" Class="h-4 w-4" />@L.Tr("Supprimer", "حذف")
+                            </button>
+                        }
+                        <button type="button" @onclick="() => PrintHtml(MaintenanceVouchers.BonDepot(row))" class="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50">
+                            <Icon Name="Printer" Class="h-4 w-4" />@L.Tr("Bon de dépôt", "وصل الإيداع")
+                        </button>
+                        @if (!string.IsNullOrEmpty(row.C7DocumentId))
+                        {
+                            <button type="button" @onclick="() => OpenPrintDocument(row.C7DocumentId!)" class="inline-flex items-center gap-1.5 rounded-xl border border-orange-300 bg-orange-50 px-3 py-2 text-xs font-bold text-orange-800">
+                                <Icon Name="FileText" Class="h-4 w-4" />C7 <span dir="ltr">@row.C7Number</span>
+                            </button>
+                        }
+                        @if (!string.IsNullOrEmpty(row.PickupNumber))
+                        {
+                            <button type="button" @onclick="() => PrintHtml(MaintenanceVouchers.BonEnlevement(row))" class="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800">
+                                <Icon Name="Printer" Class="h-4 w-4" />@L.Tr("Bon d’enlèvement", "وصل السحب") <span dir="ltr">@row.PickupNumber</span>
+                            </button>
+                        }
+                        @if (!string.IsNullOrEmpty(row.ReintegrationDocumentId))
+                        {
+                            <button type="button" @onclick="() => OpenPrintDocument(row.ReintegrationDocumentId!)" class="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-800">
+                                <Icon Name="FileText" Class="h-4 w-4" />C12 @L.Tr("réintégration", "استرجاع")
+                            </button>
+                        }
+                        @if (canRepair && row.Status == "Internal")
+                        {
+                            <button type="button" @onclick='() => OpenModal("repaired_internal", row)' class="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3 py-2 text-xs font-black text-white hover:bg-emerald-800">
+                                <Icon Name="ClipboardCheck" Class="h-4 w-4" />@L.Tr("Réparé en interne", "تم الإصلاح داخلياً")
+                            </button>
+                            <button type="button" @onclick='() => OpenModal("send_external", row)' class="inline-flex items-center gap-1.5 rounded-xl bg-orange-600 px-3 py-2 text-xs font-black text-white hover:bg-orange-700">
+                                <Icon Name="Truck" Class="h-4 w-4" />@L.Tr("Envoyer en externe (C7)", "إرسال للتصليح الخارجي (C7)")
+                            </button>
+                            <button type="button" @onclick='() => OpenModal("declare_irreparable", row)' class="inline-flex items-center gap-1.5 rounded-xl bg-rose-700 px-3 py-2 text-xs font-black text-white hover:bg-rose-800">
+                                <Icon Name="ShieldX" Class="h-4 w-4" />@L.Tr("Irréparable", "غير قابل للإصلاح")
+                            </button>
+                        }
+                        @if (canRepair && row.Status == "External")
+                        {
+                            <button type="button" @onclick='() => OpenModal("external_repaired", row)' class="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3 py-2 text-xs font-black text-white hover:bg-emerald-800">
+                                <Icon Name="ClipboardCheck" Class="h-4 w-4" />@L.Tr("Retour réparé", "عاد مصلحاً")
+                            </button>
+                            <button type="button" @onclick='() => OpenModal("declare_irreparable", row)' class="inline-flex items-center gap-1.5 rounded-xl bg-rose-700 px-3 py-2 text-xs font-black text-white hover:bg-rose-800">
+                                <Icon Name="ShieldX" Class="h-4 w-4" />@L.Tr("Irréparable", "غير قابل للإصلاح")
+                            </button>
+                        }
+                    </div>
+                </div>
+                <button type="button" @onclick="() => ToggleHistory(row.Id)" class="mt-3 inline-flex items-center gap-1.5 text-xs font-black text-slate-600 hover:text-slate-900">
+                    <Icon Name="History" Class="h-4 w-4" />@L.Tr("Historique", "السجل") (@row.Events.Count)
+                </button>
+                @if (openHistory.Contains(row.Id))
+                {
+                    <ol class="mt-2 space-y-1.5 border-s-2 border-slate-200 ps-4">
+                        @foreach (var ev in row.Events)
+                        {
+                            <li @key="ev.Id" class="text-xs">
+                                <span class="font-mono text-slate-500" dir="ltr">@DateFormat.DateTimeText(ev.OccurredAt)</span>
+                                · <b>@(string.IsNullOrEmpty(ev.ToStatus) ? ev.EventType : CaseFormFields.StatusLabel(ev.ToStatus, L.IsAr))</b>
+                                · <span class="text-slate-700">@ev.Details</span>
+                                @if (!string.IsNullOrEmpty(ev.ActorName))
+                                {
+                                    <span class="text-slate-400"> — @ev.ActorName</span>
+                                }
+                            </li>
+                        }
+                    </ol>
+                }
+            </article>
+        }
+    </div>
+
+    @if (modalType == "deposit")
+    {
+        <MaintenanceDepositModal Units="units" Saving="saving" InitialEquipmentId="@modalEquipmentId"
+                                 OnClose="CloseModal" OnSubmit="SubmitDeposit" />
+    }
+    @if (modalType == "edit_case" && modalCase is not null)
+    {
+        <MaintenanceEditCaseModal CaseRow="modalCase" Units="units" Saving="saving" OnClose="CloseModal"
+                                  OnSubmit='form => Post("edit_case", form)' />
+    }
+    @if (modalType == "repaired_internal" && modalCase is not null)
+    {
+        <MaintenanceStepModal CaseRow="modalCase" Saving="saving" OnClose="CloseModal"
+                              Title="@L.Tr("Réparation interne réussie", "إصلاح داخلي ناجح")"
+                              Subtitle="@L.Tr("Un bon d’enlèvement sera imprimé ; l’équipement redevient « En fonction » et le C12 reste inchangé.", "سيُطبع وصل السحب؛ يعود العتاد «في الخدمة» ويبقى C12 دون تغيير.")"
+                              Fields="@(new StepField[] {
+                                  new StepField("internal_diagnosis", L.Tr("Diagnostic", "التشخيص"), "textarea"),
+                                  new StepField("internal_work", L.Tr("Nature de l’intervention *", "طبيعة التدخل *"), "textarea"),
+                                  new StepField("internal_technician", L.Tr("Technicien", "التقني"), "text"),
+                                  new StepField("pickup_at", L.Tr("Date du bon d’enlèvement", "تاريخ وصل السحب"), "date"),
+                              })"
+                              SubmitLabel="@L.Tr("Valider et imprimer le bon d’enlèvement", "تأكيد وطباعة وصل السحب")"
+                              OnSubmit='form => Post("repaired_internal", form)' />
+    }
+    @if (modalType == "send_external" && modalCase is not null)
+    {
+        <MaintenanceStepModal CaseRow="modalCase" Saving="saving" OnClose="CloseModal"
+                              Title="@L.Tr("Échec de la réparation interne → réparation externe", "تعذر الإصلاح داخلياً ← تصليح خارجي")"
+                              Subtitle="@L.Tr("Un C7 sera établi pour remettre l’équipement au service compétent externe.", "سيُحرر سند C7 لتسليم العتاد إلى المصلحة الخارجية المختصة.")"
+                              Fields="@(new StepField[] {
+                                  new StepField("internal_diagnosis", L.Tr("Diagnostic interne", "التشخيص الداخلي"), "textarea"),
+                                  new StepField("external_reason", L.Tr("Motif d’envoi en externe *", "سبب الإرسال للخارج *"), "textarea"),
+                                  new StepField("external_service", L.Tr("Service externe compétent *", "المصلحة الخارجية المختصة *"), "text"),
+                                  new StepField("external_sent_at", L.Tr("Date d’envoi", "تاريخ الإرسال"), "date"),
+                                  new StepField("c7_number", L.Tr("N° C7 (vide = automatique)", "رقم C7 (فارغ = آلي)"), "text"),
+                              })"
+                              SubmitLabel="@L.Tr("Établir et imprimer le C7", "تحرير وطباعة C7")"
+                              OnSubmit='form => Post("send_external", form)' />
+    }
+    @if (modalType == "external_repaired" && modalCase is not null)
+    {
+        <MaintenanceStepModal CaseRow="modalCase" Saving="saving" OnClose="CloseModal"
+                              Title="@L.Tr("Retour de réparation externe", "عودة العتاد من التصليح الخارجي")"
+                              Subtitle="@L.Tr("Après validation, un bon d’enlèvement est imprimé et l’équipement est remis au détenteur (C12 inchangé).", "بعد التأكيد يُطبع وصل السحب ويُعاد العتاد إلى حائزه (C12 دون تغيير).")"
+                              Fields="@(new StepField[] {
+                                  new StepField("external_work", L.Tr("Informations de réparation externe *", "معلومات الإصلاح الخارجي *"), "textarea"),
+                                  new StepField("external_cost", L.Tr("Coût", "التكلفة"), "number"),
+                                  new StepField("external_return_at", L.Tr("Date de retour", "تاريخ العودة"), "date"),
+                                  new StepField("validated", L.Tr("Je valide la réparation (équipement testé et fonctionnel)", "أؤكد الإصلاح (العتاد مجرب ويعمل)"), "checkbox"),
+                              })"
+                              SubmitLabel="@L.Tr("Valider et imprimer le bon d’enlèvement", "تأكيد وطباعة وصل السحب")"
+                              OnSubmit='form => Post("external_repaired", form)' />
+    }
+    @if (modalType == "declare_irreparable" && modalCase is not null)
+    {
+        <MaintenanceStepModal CaseRow="modalCase" Saving="saving" OnClose="CloseModal" Danger="true"
+                              Title="@L.Tr("Équipement irréparable", "عتاد غير قابل للإصلاح")"
+                              Subtitle="@L.Tr("Un C12 de réintégration est établi et exécuté : le détenteur est déchargé, l’équipement retourne au magasin (réforme).", "يُحرر وينفذ سند C12 استرجاع: تُرفع العهدة عن الحائز ويعود العتاد إلى المخزن (إصلاح).")"
+                              Fields="@(new StepField[] {
+                                  new StepField("irreparable_report", L.Tr("Rapport d’irréparabilité / motif de réforme *", "تقرير عدم الإصلاح / سبب الإصلاح *"), "textarea"),
+                                  new StepField("external_return_at", L.Tr("Date", "التاريخ"), "date"),
+                              })"
+                              SubmitLabel="@L.Tr("Réformer et générer le C12 de réintégration", "إصلاح وتحرير C12 استرجاع")"
+                              OnSubmit='form => Post("declare_irreparable", form)' />
+    }
+    @if (printDoc is not null)
+    {
+        <OfficialDocumentModal Document="printDoc" Organization="references.Organization" OnClose="() => printDoc = null" />
+    }
+</div>

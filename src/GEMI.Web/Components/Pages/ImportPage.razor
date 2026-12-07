@@ -1,0 +1,491 @@
+@* Centre d'importation et modèles de documents (ex-app/import/page.jsx). *@
+@using GEMI.SharedKernel.Import
+@using GEMI.SharedKernel.Security
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.JSInterop
+@inject IDispatcher Dispatcher
+@inject ICurrentUser CurrentUser
+@inject ConfirmService Confirm
+@inject IJSRuntime JS
+@inject LanguageState L
+
+<ConfirmHost />
+
+@{
+    var activeTemplate = ActiveTemplate;
+    const string optionInput = "w-full text-xs font-bold p-2 border border-slate-300 rounded-xl";
+    const string optionSelect = "w-full text-xs font-bold p-2 border border-slate-300 rounded-xl bg-white";
+    const string optionLabel = "block text-[11px] font-bold text-slate-600 mb-1";
+}
+
+<div class="space-y-6 pb-12" dir="@L.Direction">
+    @* Page Header *@
+    <div class="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div class="flex items-center gap-4">
+            <div class="h-12 w-12 rounded-2xl bg-teal-700 text-white flex items-center justify-center shadow-md shrink-0">
+                <Icon Name="Database" Class="h-6 w-6" />
+            </div>
+            <div>
+                <div class="flex items-center gap-2">
+                    <h1 class="text-2xl font-black text-slate-800">
+                        @Tr("Centre d'Importation & Modèles de Documents", "مركز الاستيراد ونماذج الوثائق الرسمية")
+                    </h1>
+                    <span class="px-2.5 py-0.5 rounded-full text-[11px] font-black bg-teal-100 text-teal-800 border border-teal-200">Word &amp; Excel</span>
+                </div>
+                <p class="text-xs text-slate-500 mt-0.5">
+                    @Tr("Importation de données (Équipement + O.M, C11, Bon de sortie, Bon de commande, C12, Consommables) avec modèles téléchargeables.",
+                        "استيراد جماعي للبيانات (العتاد + أمر التحرك، C11، وثيقة الخروج، سند الطلب، C12، المستهلكات) مع توفير النماذج الرسمية للتحميل.")
+                </p>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-2">
+            <button type="button" @onclick="LoadReferencesAsync"
+                    class="flex items-center gap-1.5 px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition">
+                <Icon Name="RefreshCw" Class="@($"h-3.5 w-3.5 {(loadingRefs ? "animate-spin" : "")}")" />
+                <span>@Tr("Actualiser", "تحديث")</span>
+            </button>
+        </div>
+    </div>
+
+    @* Template Selector Grid *@
+    <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-2">
+        @foreach (var template in ImportFiles.Templates)
+        {
+            var key = template.Id;
+            var isSelected = activeTemplateKey == key;
+            <button @key="key" type="button" @onclick="() => HandleTemplateChange(key)"
+                    class="p-3 rounded-2xl border text-center transition-all flex flex-col items-center justify-center gap-1.5 @(isSelected ? "border-teal-600 bg-teal-50/80 text-teal-900 shadow-sm ring-2 ring-teal-600/20" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50 hover:border-slate-300")">
+                <span class="px-2 py-0.5 rounded-md text-[10px] font-black uppercase @(isSelected ? "bg-teal-700 text-white" : "bg-slate-100 text-slate-600")">@template.Badge</span>
+                <span class="text-xs font-black line-clamp-1">@((isAr ? template.TitleAr : template.TitleFr).Split('(')[0])</span>
+            </button>
+        }
+    </div>
+
+    @if (activeTemplateKey is "consumables_stock" or "bon_de_commande")
+    {
+        <div class="rounded-2xl border border-teal-200 bg-teal-50/70 p-4">
+            <label class="block text-xs font-black text-slate-800 mb-2">
+                @Tr("Choisissez le magasin avant de confirmer l’importation", "اختر المخزن المستلم قبل تأكيد الاستيراد")
+            </label>
+            <select @bind="docOptions.WarehouseId" class="w-full sm:w-80 text-xs font-bold p-2 border border-teal-300 rounded-xl bg-white">
+                @foreach (var warehouse in warehouses)
+                {
+                    <option value="@warehouse.Id">@(isAr ? First(warehouse.NameAr, warehouse.Name) : First(warehouse.NameFr, warehouse.Name))</option>
+                }
+            </select>
+        </div>
+    }
+
+    @* Selected Template Card & Download Actions *@
+    <div class="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-5">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-100">
+            <div>
+                <div class="flex items-center gap-2">
+                    <span class="px-2.5 py-0.5 rounded-md text-xs font-mono font-black bg-teal-100 text-teal-800">@activeTemplate.Badge</span>
+                    <h2 class="text-lg font-black text-slate-800">@(isAr ? activeTemplate.TitleAr : activeTemplate.TitleFr)</h2>
+                </div>
+                <p class="text-xs text-slate-500 mt-1 max-w-2xl">@(isAr ? activeTemplate.DescriptionAr : activeTemplate.DescriptionFr)</p>
+            </div>
+
+            <div class="flex items-center gap-2 shrink-0">
+                <button type="button" @onclick='() => DownloadTemplate("xlsx")'
+                        class="flex items-center gap-2 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-black shadow-sm transition hover:shadow"
+                        title="@Tr("Télécharger le modèle Excel (.xlsx)", "تحميل نموذج Excel الجاهز")">
+                    <Icon Name="FileSpreadsheet" Class="h-4 w-4" />
+                    <span>@Tr("Modèle Excel (.xlsx)", "تحميل نموذج Excel (.xlsx)")</span>
+                </button>
+                <button type="button" @onclick='() => DownloadTemplate("docx")'
+                        class="flex items-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-black shadow-sm transition hover:shadow"
+                        title="@Tr("Télécharger le modèle Word (.docx)", "تحميل نموذج Word الجاهز")">
+                    <Icon Name="FileText" Class="h-4 w-4" />
+                    <span>@Tr("Modèle Word (.docx)", "تحميل نموذج Word (.docx)")</span>
+                </button>
+            </div>
+        </div>
+
+        @* Columns explanation table *@
+        <div>
+            <span class="text-xs font-black text-slate-700 block mb-2">
+                @Tr("Colonnes attendues dans le modèle officiel :", "الأعمدة المتوقعة في النموذج الرسمي:")
+            </span>
+            <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2">
+                @foreach (var field in activeTemplate.Fields)
+                {
+                    <div @key="field.Key" class="p-2.5 rounded-xl border text-xs @(field.Required ? "border-amber-200 bg-amber-50/50" : "border-slate-200 bg-slate-50/70")">
+                        <div class="flex items-center justify-between gap-1">
+                            <span class="font-black text-slate-800">@(isAr ? field.Ar : field.Fr)</span>
+                            @if (field.Required)
+                            {
+                                <span class="text-[10px] font-black text-amber-700 bg-amber-100 px-1.5 py-0.2 rounded">@Tr("Requis", "إجباري")</span>
+                            }
+                        </div>
+                        <div class="text-[10px] text-slate-400 font-mono mt-1 truncate" title="@(isAr ? field.ExampleAr : field.ExampleFr)">
+                            @(isAr ? field.ExampleAr : field.ExampleFr)
+                        </div>
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+
+    @* Upload Zone *@
+    <div class="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-4">
+        <h3 class="text-sm font-black text-slate-800 flex items-center gap-2">
+            <Icon Name="Upload" Class="h-4 w-4 text-teal-600" />
+            <span>@Tr("Sélection du fichier à importer", "تحميل الملف واستيراد البيانات")</span>
+        </h3>
+
+        <div class="border-2 border-dashed border-slate-300 rounded-2xl p-8 text-center hover:border-teal-500 transition-colors bg-slate-50/70">
+            <div class="flex justify-center gap-2 text-slate-400 mb-2">
+                <Icon Name="FileSpreadsheet" Class="h-8 w-8 text-emerald-600" />
+                <Icon Name="FileText" Class="h-8 w-8 text-blue-600" />
+            </div>
+            <p class="text-xs font-bold text-slate-700">
+                @Tr("Glissez ou sélectionnez un fichier Word (.docx) ou Excel (.xlsx, .xls, .csv)", "اختر ملف Word (.docx) أو Excel (.xlsx, .xls, .csv) المُعبأ بالبيانات")
+            </p>
+            <p class="text-[11px] text-slate-400 mt-1">
+                @Tr("Lecture automatique avec correspondance multilingue des colonnes", "تتم قراءة الجداول آلياً مع التوفيق بين مسميات الأعمدة بالعربية والفرنسية")
+            </p>
+            @if (BatchEnabled)
+            {
+                <p class="text-[11px] font-bold text-teal-700 mt-1">
+                    @Tr("Vous pouvez sélectionner plusieurs fichiers à la fois : chaque fichier crée son propre C11.",
+                        "يمكن اختيار عدة ملفات دفعة واحدة: كل ملف ينشئ سند C11 خاص به.")
+                </p>
+            }
+
+            <InputFile @key="fileInputKey" OnChange="HandleFileUpload" multiple="@BatchEnabled" accept=".xlsx, .xls, .csv, .docx, .doc"
+                       id="import-center-file" class="hidden" />
+            <label for="import-center-file"
+                   class="mt-3 inline-flex items-center gap-2 px-5 py-2 bg-slate-800 hover:bg-slate-700 text-white text-xs font-black rounded-xl cursor-pointer transition shadow-xs">
+                <Icon Name="Upload" Class="h-4 w-4" />
+                <span>
+                    @(batchFiles.Count > 0
+                        ? (isAr ? $"{batchFiles.Count} ملفات محددة" : $"{batchFiles.Count} fichiers sélectionnés")
+                        : fileName ?? Tr("Parcourir les fichiers...", "اختيار ملف من الجهاز..."))
+                </span>
+            </label>
+        </div>
+
+        @* Parsing Error Alert *@
+        @if (parsingError.Length > 0)
+        {
+            <div class="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold flex items-center gap-2">
+                <Icon Name="AlertCircle" Class="h-5 w-5 shrink-0" />
+                <span>@parsingError</span>
+            </div>
+        }
+
+        @* Validation Errors Warning *@
+        @if (validationErrors.Count > 0)
+        {
+            <div class="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold space-y-1">
+                <div class="flex items-center gap-2 text-amber-800">
+                    <Icon Name="AlertCircle" Class="h-4 w-4 shrink-0" />
+                    <span>@Tr("Avertissements sur certaines lignes :", "تنبيهات في بعض الأسطر:")</span>
+                </div>
+                <ul class="list-disc list-inside space-y-0.5 text-[11px] text-amber-800 font-mono">
+                    @foreach (var warning in validationErrors.Take(5))
+                    {
+                        <li>@warning</li>
+                    }
+                    @if (validationErrors.Count > 5)
+                    {
+                        <li>@(isAr ? $"... و {validationErrors.Count - 5} ملاحظات أخرى" : $"... et {validationErrors.Count - 5} autres remarques")</li>
+                    }
+                </ul>
+            </div>
+        }
+
+        @* Batch import: list of files with per-file status *@
+        @if (batchFiles.Count > 0)
+        {
+            var ready = batchFiles.Where(f => f.Status == "ready").ToList();
+            var done = batchFiles.Where(f => f.Status == "done").ToList();
+            var failed = batchFiles.Where(f => f.Status is "failed" or "error").ToList();
+            var totalRows = ready.Sum(f => f.Rows.Count);
+            var imported = done.Sum(f => f.Result is null ? 0 : (f.Result.ImportedCount > 0 ? f.Result.ImportedCount : f.Result.Imported));
+            <div class="border border-slate-200 rounded-2xl overflow-hidden">
+                <div class="flex flex-wrap items-center justify-between gap-3 p-4 bg-slate-50 border-b border-slate-200">
+                    <div class="text-xs font-black text-slate-800">
+                        @(isAr ? $"{batchFiles.Count} ملفات — {totalRows} سطر جاهز للاستيراد" : $"{batchFiles.Count} fichiers — {totalRows} ligne(s) prêtes")
+                        @if (done.Count > 0 || failed.Count > 0)
+                        {
+                            <span class="ms-2 text-emerald-700">
+                                @(isAr
+                                    ? $"· {done.Count} ملف مستورد ({imported} {(activeTemplateKey == "consumables_stock" ? "مادة جديدة" : "جهاز")})"
+                                    : $"· {done.Count} fichier(s) importé(s) ({imported} {(activeTemplateKey == "consumables_stock" ? "consommables créés" : "équipements")})")
+                            </span>
+                        }
+                        @if (failed.Count > 0)
+                        {
+                            <span class="ms-2 text-rose-700">· @failed.Count @Tr("en échec", "فشل")</span>
+                        }
+                    </div>
+                    <button type="button" @onclick="HandleExecuteBatch" disabled="@(importing || ready.Count == 0)"
+                            class="px-5 py-2 bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white rounded-xl text-xs font-black shadow-md transition flex items-center gap-2">
+                        @if (importing)
+                        {
+                            <Icon Name="RefreshCw" Class="h-4 w-4 animate-spin" />
+                        }
+                        else
+                        {
+                            <Icon Name="Check" Class="h-4 w-4" />
+                        }
+                        <span>
+                            @(importing
+                                ? Tr("Importation en cours…", "جاري الاستيراد...")
+                                : (isAr ? $"استيراد {ready.Count} ملفات دفعة واحدة" : $"Importer les {ready.Count} fichiers en une fois"))
+                        </span>
+                    </button>
+                </div>
+                <p class="px-4 pt-3 text-[11px] text-slate-500">
+                    @Tr("En import groupé, les valeurs de chaque fichier (O.M, date, unités, emplacement) sont utilisées ; les options de l’écran ne s’appliquent pas.",
+                        "في الاستيراد الجماعي تُستعمل قيم كل ملف (أمر التحرك، التاريخ، الجهات، الموقع) ولا تُطبق الخيارات المعروضة في الشاشة.")
+                </p>
+                <div class="max-h-96 overflow-y-auto">
+                    <table class="w-full text-xs text-start">
+                        <thead class="bg-white sticky top-0 border-b border-slate-200 text-slate-600 font-bold">
+                            <tr>
+                                <th class="p-2.5 text-start">@Tr("Fichier", "الملف")</th>
+                                <th class="p-2.5 text-start">@Tr("O.M", "أمر التحرك")</th>
+                                <th class="p-2.5 text-center">@Tr("Lignes", "الأسطر")</th>
+                                <th class="p-2.5 text-center">@Tr("Statut", "الحالة")</th>
+                                <th class="p-2.5 text-start">@Tr("Résultat", "النتيجة")</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100">
+                            @foreach (var file in batchFiles)
+                            {
+                                var (badgeClass, badgeLabel) = file.Status switch
+                                {
+                                    "importing" => ("bg-amber-100 text-amber-800", Tr("En cours…", "جاري...")),
+                                    "done" => ("bg-emerald-100 text-emerald-800", Tr("Importé", "تم")),
+                                    "failed" => ("bg-rose-100 text-rose-800", Tr("Échec", "فشل")),
+                                    "error" => ("bg-rose-100 text-rose-800", Tr("Illisible", "خطأ قراءة")),
+                                    "empty" => ("bg-slate-100 text-slate-500", Tr("Vide", "فارغ")),
+                                    _ => ("bg-slate-100 text-slate-700", Tr("Prêt", "جاهز")),
+                                };
+                                var skipped = file.Result?.Errors ?? [];
+                                var notes = file.Errors.Concat(skipped).ToList();
+                                var firstRow = file.Rows.FirstOrDefault();
+                                var om = firstRow is null ? "" : string.Join(" · ", new[] { F(firstRow, "om_number"), DateFormat.Date(F(firstRow, "om_date")) }.Where(v => v.Length > 0));
+                                <tr @key="file.Name" class="align-top">
+                                    <td class="p-2.5 font-mono text-[11px] text-slate-700 break-all">@file.Name</td>
+                                    <td class="p-2.5 font-mono text-[11px]">@(om.Length > 0 ? om : "—")</td>
+                                    <td class="p-2.5 text-center font-bold">@file.Rows.Count</td>
+                                    <td class="p-2.5 text-center">
+                                        <span class="px-2 py-0.5 rounded-full text-[10px] font-black @badgeClass">@badgeLabel</span>
+                                    </td>
+                                    <td class="p-2.5 text-[11px]">
+                                        @if (!string.IsNullOrEmpty(file.Result?.DocumentId))
+                                        {
+                                            <a href="@($"/documents?id={file.Result.DocumentId}")" class="font-bold text-emerald-700 hover:underline">
+                                                C11 @file.Result.DocumentNumber — @file.Result.ImportedCount @Tr("équipement(s)", "جهاز")
+                                            </a>
+                                        }
+                                        @if (file.Result is not null && activeTemplateKey == "consumables_stock")
+                                        {
+                                            <span class="font-bold text-emerald-700">
+                                                @(isAr ? $"{file.Result.Imported} مادة جديدة، {file.Result.Updated} رصيد محدث" : $"{file.Result.Imported} créés, {file.Result.Updated} stocks mis à jour")
+                                            </span>
+                                        }
+                                        @if (!string.IsNullOrEmpty(file.Error))
+                                        {
+                                            <span class="text-rose-700 font-bold">@file.Error</span>
+                                        }
+                                        @foreach (var note in notes.Take(3))
+                                        {
+                                            <div class="text-amber-700">@note</div>
+                                        }
+                                        @if (notes.Count > 3)
+                                        {
+                                            <div class="text-amber-700">… +@(notes.Count - 3)</div>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        }
+    </div>
+
+    @* Options du document (dès qu'un fichier est lu) *@
+    @if (parsedRows.Count > 0)
+    {
+        <div class="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-4">
+            <h3 class="text-sm font-black text-slate-800 flex items-center gap-2">
+                <Icon Name="ShieldCheck" Class="h-4 w-4 text-teal-600" />
+                <span>@Tr("Options et paramètres d'affectation", "خيارات وتأكيدات العملية")</span>
+            </h3>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
+                @if (activeTemplateKey is "equipment_om" or "acquisition_om" or "c11")
+                {
+                    <div>
+                        <label class="@optionLabel">@Tr("N° Ordre de Mouvement (O.M)", "رقم أمر التحرك (O.M)")</label>
+                        <input type="text" @bind="docOptions.OmNumber" @bind:event="oninput" placeholder="OM-2026-042" class="@optionInput" />
+                    </div>
+                    <div>
+                        <label class="@optionLabel">@Tr("Année du Plan", "سنة المخطط")</label>
+                        <input type="text" @bind="docOptions.PlanYear" @bind:event="oninput" class="@optionInput" />
+                    </div>
+                }
+
+                @if (activeTemplateKey is "equipment_om" or "bon_de_sortie" or "c11")
+                {
+                    <div>
+                        <label class="@optionLabel">@Tr("N° Bon de Sortie", "رقم وثيقة الخروج")</label>
+                        <input type="text" @bind="docOptions.ExitVoucherNumber" @bind:event="oninput" placeholder="BS-8891" class="@optionInput" />
+                    </div>
+                }
+
+                @if (activeTemplateKey == "bon_de_commande")
+                {
+                    <div>
+                        <label class="@optionLabel">@Tr("N° Bon de Commande", "رقم سند الطلب")</label>
+                        <input type="text" @bind="docOptions.OrderNumber" @bind:event="oninput" placeholder="BC-2026-012" class="@optionInput" />
+                    </div>
+                    <div>
+                        <label class="@optionLabel">@Tr("Fournisseur", "اسم المورد")</label>
+                        <input type="text" @bind="docOptions.SupplierName" @bind:event="oninput" placeholder="SARL Info Pro" class="@optionInput" />
+                    </div>
+                    <div>
+                        <label class="@optionLabel">@Tr("Taux TVA (%)", "نسبة الرسم TVA (%)")</label>
+                        <input type="number" @bind="docOptions.VatRate" @bind:event="oninput" class="@optionInput" />
+                    </div>
+                }
+
+                @if (activeTemplateKey is "equipment_om" or "acquisition_om" or "c11" or "c12")
+                {
+                    <div>
+                        <label class="@optionLabel">@Tr("Service Bénéficiaire", "المصلحة الحائزة / المستلمة")</label>
+                        <select @bind="docOptions.RecipientUnitId" class="@optionSelect">
+                            @foreach (var unit in units)
+                            {
+                                <option value="@unit.Id">@UnitLabel(unit)</option>
+                            }
+                        </select>
+                    </div>
+                }
+
+                @if (activeTemplateKey is "equipment_om" or "bon_de_sortie" or "c11")
+                {
+                    <div>
+                        <label class="@optionLabel">@Tr("Emplacement Magasin", "موقع التخزين")</label>
+                        <select @bind="docOptions.LocationId" class="@optionSelect">
+                            @foreach (var location in locations)
+                            {
+                                <option value="@location.Id">@UnitLabel(location)</option>
+                            }
+                        </select>
+                    </div>
+                }
+            </div>
+        </div>
+
+        @* Parsed Rows Preview Table *@
+        <div class="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-4">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                    <Icon Name="CheckCircle" Class="h-5 w-5 text-emerald-600" />
+                    <h3 class="text-sm font-black text-slate-800">
+                        @(isAr ? $"البيانات المقروءة بنجاح ({parsedRows.Count} سطر)" : $"Données prêtes pour l'importation ({parsedRows.Count} ligne(s))")
+                    </h3>
+                </div>
+
+                <button type="button" @onclick="HandleExecuteImport" disabled="@(importing || parsedRows.Count == 0)"
+                        class="px-6 py-2.5 bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white rounded-xl text-xs font-black shadow-md transition flex items-center gap-2">
+                    @if (importing)
+                    {
+                        <Icon Name="RefreshCw" Class="h-4 w-4 animate-spin" />
+                        <span>@Tr("Importation en cours...", "جاري الاستيراد والتسجيل...")</span>
+                    }
+                    else
+                    {
+                        <Icon Name="Check" Class="h-4 w-4" />
+                        <span>@(isAr ? $"تأكيد استيراد {parsedRows.Count} سطر إلى المنظومة" : $"Confirmer l'importation ({parsedRows.Count} lignes)")</span>
+                    }
+                </button>
+            </div>
+
+            <div class="max-h-80 overflow-y-auto border border-slate-200 rounded-xl">
+                <table class="w-full text-left text-xs text-slate-600 border-collapse">
+                    <thead class="bg-slate-100 sticky top-0 border-b border-slate-200 font-bold text-slate-700">
+                        <tr>
+                            <th class="p-2.5 border-r border-slate-200">#</th>
+                            @foreach (var field in activeTemplate.Fields.Take(7))
+                            {
+                                <th @key="field.Key" class="p-2.5 border-r border-slate-200">@(isAr ? field.Ar : field.Fr)</th>
+                            }
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @for (var index = 0; index < parsedRows.Count; index++)
+                        {
+                            var row = parsedRows[index];
+                            <tr @key="index" class="border-b border-slate-100 hover:bg-slate-50 font-medium">
+                                <td class="p-2.5 border-r border-slate-200 font-mono text-[10px] text-slate-400">@(index + 1)</td>
+                                @foreach (var field in activeTemplate.Fields.Take(7))
+                                {
+                                    var value = F(row, field.Key);
+                                    <td class="p-2.5 border-r border-slate-200">
+                                        @if (value.Length > 0)
+                                        {
+                                            <span class="@(field.Key.Contains("number") || field.Key.Contains("code") ? "font-mono font-bold text-teal-800" : "")">@value</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="text-slate-300">—</span>
+                                        }
+                                    </td>
+                                }
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+
+    @* Success Result Card *@
+    @if (result is not null)
+    {
+        <div class="bg-emerald-50 border border-emerald-200 rounded-2xl p-6 shadow-sm space-y-3 text-emerald-900">
+            <div class="flex items-center gap-3">
+                <div class="h-10 w-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                    <Icon Name="CheckCircle" Class="h-6 w-6" />
+                </div>
+                <div>
+                    <h3 class="text-base font-black">@Tr("Importation réussie avec succès !", "تم استيراد وتسجيل البيانات بنجاح في المنظومة!")</h3>
+                    <p class="text-xs text-emerald-700 mt-0.5">@result.Message</p>
+                </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-3 pt-3 border-t border-emerald-200/80">
+                @if (!string.IsNullOrEmpty(result.DocumentId))
+                {
+                    <a href="@($"/documents?id={result.DocumentId}")"
+                       class="inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold rounded-xl transition">
+                        <span>@(isAr ? $"معاينة السند المحاسبي ({result.DocumentNumber})" : $"Consulter le document ({result.DocumentNumber})")</span>
+                        <Icon Name="ArrowUpRight" Class="h-4 w-4" />
+                    </a>
+                }
+                @if (!string.IsNullOrEmpty(result.OrderId))
+                {
+                    <a href="/acquisitions" class="inline-flex items-center gap-1.5 px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold rounded-xl transition">
+                        <span>@Tr("Aller aux Acquisitions", "الذهاب إلى ملفات التحقيق")</span>
+                        <Icon Name="ArrowUpRight" Class="h-4 w-4" />
+                    </a>
+                }
+                <a href="/inventory" class="inline-flex items-center gap-1.5 px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold rounded-xl transition">
+                    <span>@Tr("Consulter l'inventaire", "مراجعة الجرد والمخزن")</span>
+                    <Icon Name="ArrowUpRight" Class="h-4 w-4" />
+                </a>
+            </div>
+        </div>
+    }
+</div>

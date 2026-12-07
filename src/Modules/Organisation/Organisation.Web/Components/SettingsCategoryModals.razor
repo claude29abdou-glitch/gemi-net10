@@ -1,0 +1,78 @@
+@* Fenêtres catégorie de matériel / catégorie de consommables (MODAL: CATEGORY FORM et CONSUMABLE CATEGORY FORM). *@
+@using GEMI.Modules.Organisation.Core.Features.Settings
+
+<div class="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200">
+        @if (CategoryForm is { } f)
+        {
+            <h3 class="text-base font-black text-slate-800 mb-4">
+                @(string.IsNullOrEmpty(f.Id) ? L.Tr("Ajouter une catégorie de matériel", "إضافة صنف عتاد جديد") : L.Tr("Modifier la catégorie de matériel", "تعديل صنف العتاد"))
+            </h3>
+            <form @onsubmit="OnSubmit" class="space-y-4">
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1">@L.Tr("Code", "رمز الصنف") <span class="text-rose-500">*</span></label>
+                    <input type="text" required value="@f.Code" @oninput="e => f.Code = (e.Value?.ToString() ?? string.Empty).ToUpperInvariant()" placeholder="TABLETS"
+                           class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-mono font-bold uppercase" dir="ltr" />
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1">@L.Tr("Nom (Arabe)", "التسمية بالعربية") <span class="text-rose-500">*</span></label>
+                    <input type="text" required @bind="f.NameAr" placeholder="أجهزة لوحية ذكية (Tablets)" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-bold" dir="rtl" />
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1">@L.Tr("Nom (Français)", "التسمية بالفرنسية")</label>
+                    <input type="text" @bind="f.NameFr" placeholder="Tablettes Tactiles..." class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+                </div>
+                <div class="space-y-2 pt-2">
+                    <div class="flex items-center space-x-2 space-x-reverse">
+                        <input type="checkbox" id="cat-req-inv" @bind="f.RequiresInventoryNumber" class="rounded text-emerald-600 focus:ring-emerald-500 h-4 w-4" />
+                        <label for="cat-req-inv" class="text-xs font-bold text-slate-700 cursor-pointer">@L.Tr("N° Inventaire obligatoire pour ce matériel", "رقم الجرد إلزامي لهذا الصنف")</label>
+                    </div>
+                    <div class="flex items-center space-x-2 space-x-reverse">
+                        <input type="checkbox" id="cat-req-sn" @bind="f.RequiresSerialNumber" class="rounded text-emerald-600 focus:ring-emerald-500 h-4 w-4" />
+                        <label for="cat-req-sn" class="text-xs font-bold text-slate-700 cursor-pointer">@L.Tr("N° de Série (S/N) obligatoire", "الرقم التسلسلي إلزامي لهذا الصنف")</label>
+                    </div>
+                </div>
+                @Buttons
+            </form>
+        }
+        else if (ConsumableForm is { } c)
+        {
+            <h3 class="text-base font-black text-slate-800 mb-4">
+                @(string.IsNullOrEmpty(c.Id) ? L.Tr("Ajouter un صنف consommable", "إضافة صنف مستهلكات جديد") : L.Tr("Modifier le صنف consommable", "تعديل صنف المستهلكات"))
+            </h3>
+            <form @onsubmit="OnSubmit" class="space-y-4">
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1">@L.Tr("Code", "رمز الصنف") <span class="text-rose-500">*</span></label>
+                    <input type="text" required value="@c.Code" @oninput="e => c.Code = (e.Value?.ToString() ?? string.Empty).ToUpperInvariant()" placeholder="TONER, CABLE, PAP..."
+                           class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-mono font-bold uppercase" dir="ltr" />
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1">@L.Tr("Nom (Arabe)", "التسمية بالعربية") <span class="text-rose-500">*</span></label>
+                    <input type="text" required @bind="c.NameAr" placeholder="خراطيش الحبر، كوابل ووصلات..." class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-bold" dir="rtl" />
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1">@L.Tr("Nom (Français)", "التسمية بالفرنسية")</label>
+                    <input type="text" @bind="c.NameFr" placeholder="Cartouches et toners, Câblage..." class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1">@L.Tr("Description", "الوصف والملاحظات")</label>
+                    <textarea @bind="c.Description" rows="2" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"></textarea>
+                </div>
+                @Buttons
+            </form>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter] public CategoryForm? CategoryForm { get; set; }
+    [Parameter] public ConsumableCategoryForm? ConsumableForm { get; set; }
+    [Parameter] public bool Saving { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback OnSubmit { get; set; }
+
+    private RenderFragment Buttons => @<div class="flex items-center justify-end space-x-2 space-x-reverse pt-4 border-t border-slate-100">
+        <button type="button" @onclick="OnClose" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold">@L.Tr("Annuler", "إلغاء")</button>
+        <button type="submit" disabled="@Saving" class="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold">@L.Tr("Enregistrer", "حفظ")</button>
+    </div>;
+}

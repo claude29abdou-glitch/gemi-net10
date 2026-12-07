@@ -1,0 +1,42 @@
+@* Étape 2 : C11 établi à partir de l'O.M (GenerateC11Modal). *@
+@using GEMI.Modules.Acquisitions.Core.Features.Orders
+
+<AcqModal OnClose="OnClose" Title="@L.Tr("Établir le C11", "تحرير سند C11")"
+          Subtitle="@(L.Tr($"Étape 2 : C11 établi à partir de l’O.M N° {Order.ReferenceNumber}", $"المرحلة 2: سند C11 انطلاقاً من أمر التحرك رقم {Order.ReferenceNumber}"))">
+    <Footer>
+        <button type="button" @onclick="OnClose" class="rounded-xl border border-slate-300 px-4 py-2 text-sm font-bold">@L.Tr("Annuler", "إلغاء")</button>
+        <button type="button" disabled="@(Saving || string.IsNullOrEmpty(documentDate))" @onclick="() => OnSubmit.InvokeAsync(documentDate)" class="inline-flex items-center gap-2 rounded-xl bg-blue-700 px-5 py-2 text-sm font-black text-white disabled:opacity-50">
+            <Icon Name="FileText" Class="h-4 w-4" />@(Saving ? L.Tr("Création...", "جاري الإنشاء...") : L.Tr("Générer et imprimer le C11", "إنشاء وطباعة سند C11"))
+        </button>
+    </Footer>
+    <ChildContent>
+        <div class="space-y-4">
+            <p class="rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm font-semibold text-blue-900">
+                @L.Tr("Un nouveau numéro C11 sera attribué automatiquement (ex. 01/2026). Les unités et les lignes reprennent celles de l’O.M.",
+                    "سيتم منح رقم C11 جديد آلياً (مثلاً 01/2026). الجهة الممونة والمستلمة وجدول العتاد مطابقة لأمر التحرك.")
+            </p>
+            <label class="block max-w-xs"><span class="@AcqUi.LabelClass">@L.Tr("Date du C11 (saisie manuelle)", "تاريخ سند C11 (يدوياً)") *</span>
+                <input type="date" value="@documentDate" @onchange="e => documentDate = e.Value?.ToString() ?? string.Empty" class="@AcqUi.FieldClass" />
+            </label>
+            <table class="w-full text-sm">
+                <thead><tr class="border-b text-xs text-slate-500"><th class="py-1.5 text-start">N°</th><th class="py-1.5 text-start">@L.Tr("Désignation", "التسمية")</th><th class="py-1.5 text-center">@L.Tr("Qté", "العدد")</th></tr></thead>
+                <tbody>
+                    @for (var index = 0; index < Order.Lines.Count; index++)
+                    {
+                        var line = Order.Lines[index];
+                        <tr class="border-b border-slate-100"><td class="py-1.5 font-mono text-xs">@AcqUi.Pad2(index + 1)</td><td class="py-1.5 font-semibold">@line.Designation</td><td class="py-1.5 text-center font-mono">@AcqUi.Qty(line.Quantity)</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </ChildContent>
+</AcqModal>
+
+@code {
+    [Parameter, EditorRequired] public AcquisitionOrderRow Order { get; set; } = default!;
+    [Parameter] public bool Saving { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback<string> OnSubmit { get; set; }
+
+    private string documentDate = AcqUi.Today();
+}

@@ -1,0 +1,704 @@
+@* Administration & Sécurité : comptes, mot de passe, journal d'audit, sauvegardes, connexion réseau (ex-app/administration/page.jsx). *@
+@implements IDisposable
+@using GEMI.Modules.Identite.Core.Features.Users
+@using GEMI.Modules.Identite.Core.Maintenance
+@using GEMI.SharedKernel.Events
+@using GEMI.SharedKernel.Hosting
+@using Microsoft.AspNetCore.Hosting
+@using Microsoft.Extensions.Configuration
+@using Microsoft.JSInterop
+@inject IDispatcher Dispatcher
+@inject IDataChangeNotifier DataChanges
+@inject ConfirmService Confirm
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+@inject IConfiguration Configuration
+@inject IWebHostEnvironment HostEnvironment
+
+<ConfirmHost />
+
+@{
+    const string inputClass = "w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100";
+    var tabs = new List<(string Id, string Icon, string Fr, string Ar)>
+    {
+        ("users", "ShieldCheck", "Utilisateurs & Sécurité", "المستخدمون والأمان"),
+        ("audit", "Activity", "Journal d’audit", "سجل الرقابة والتتبع"),
+        ("backup", "Database", "Sauvegardes & Base", "النسخ الاحتياطي"),
+    };
+    if (IsAdmin) tabs.Add(("connection", "Network", "Connexion & réseau", "الاتصال والشبكة"));
+    var counts = new Dictionary<string, long>
+    {
+        ["users"] = users.Count(u => u.IsActive),
+        ["audit"] = auditLogs.Count,
+        ["backup"] = stats?.TotalEquipment ?? 0,
+    };
+}
+
+<div class="space-y-6">
+    @* Header *@
+    <section class="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div>
+            <div class="flex items-center gap-2">
+                <span class="p-2 rounded-xl bg-teal-50 text-teal-700"><Icon Name="ShieldCheck" Class="h-6 w-6" /></span>
+                <div>
+                    <p class="text-xs font-black uppercase tracking-[0.18em] text-teal-700">Administration &amp; Sécurité</p>
+                    <h1 class="text-2xl font-black text-slate-900 mt-0.5">@Tr("Utilisateurs, Sécurité & Audit", "المستخدمون، الأمان وسجل التدقيق")</h1>
+                </div>
+            </div>
+            <p class="text-sm text-slate-500 mt-1">
+                @Tr("Gestion des comptes utilisateurs, journal d’audit officiel et sauvegardes de la base de données",
+                    "إدارة حسابات ومستخدمي المنظومة، سجل التدقيق والتتبع، والنسخ الاحتياطي لقاعدة البيانات")
+            </p>
+        </div>
+        <button type="button" @onclick="LoadDataAsync" class="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-sm font-bold transition-colors">
+            <Icon Name="RefreshCw" Class="@($"h-4 w-4 {(loading ? "animate-spin" : "")}")" />@Tr("Actualiser", "تحديث")
+        </button>
+    </section>
+
+    @* Mandatory Password Alert *@
+    @if (ForcePasswordChange)
+    {
+        <div class="bg-amber-50 border-2 border-amber-300 rounded-2xl p-5 shadow-sm flex items-start space-x-4 space-x-reverse">
+            <Icon Name="KeyRound" Class="h-7 w-7 text-amber-600 flex-shrink-0 mt-0.5 animate-bounce" />
+            <div>
+                <h3 class="text-base font-black text-amber-900">تنبيه أمان إلزامي: تعيين كلمة المرور</h3>
+                <p class="text-sm text-amber-800 mt-1">تم تسجيل الدخول بحساب يتطلب تعيين كلمة مرور جديدة قوية للمتابعة واستخدام المنظومة.</p>
+            </div>
+        </div>
+    }
+
+    @if (feedback is not null)
+    {
+        <div class="rounded-xl border px-4 py-3 flex items-center gap-2 text-sm font-bold @(feedback.Type == "success" ? "bg-emerald-50 border-emerald-200 text-emerald-800" : "bg-rose-50 border-rose-200 text-rose-800")">
+            <Icon Name="@(feedback.Type == "success" ? "CheckCircle2" : "AlertCircle")" Class="h-5 w-5" />@feedback.Message
+        </div>
+    }
+
+    @* Quick Tabs Grid *@
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        @foreach (var tab in tabs)
+        {
+            var id = tab.Id;
+            var isActive = activeTab == id;
+            <button @key="id" type="button" @onclick="() => SelectTab(id)"
+                    class="p-4 rounded-2xl border text-start transition @(isActive ? "bg-teal-700 border-teal-700 text-white shadow-md" : "bg-white border-slate-200 hover:border-teal-300 text-slate-700")">
+                <div class="flex items-center justify-between gap-2">
+                    <Icon Name="@tab.Icon" Class="@($"h-5 w-5 {(isActive ? "text-teal-200" : "text-slate-500")}")" />
+                    <span class="text-xs font-mono font-black px-2.5 py-0.5 rounded-full @(isActive ? "bg-white/20 text-white" : "bg-slate-100 text-slate-700")">
+                        @counts.GetValueOrDefault(id)
+                    </span>
+                </div>
+                <div class="font-black text-sm mt-3">@Tr(tab.Fr, tab.Ar)</div>
+            </button>
+        }
+    </div>
+
+    @* Main Panel Content *@
+    <section class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden p-6">
+        @if (activeTab == "users")
+        {
+            <div class="space-y-8">
+                @* Mot de passe de l'utilisateur connecté : formulaire classique (le serveur réémet le cookie de session). *@
+                <div class="p-6 rounded-2xl border @(ForcePasswordChange ? "bg-amber-50/70 border-amber-300" : "bg-slate-50 border-slate-200")">
+                    <div class="flex items-center space-x-3 space-x-reverse mb-4">
+                        <div class="h-10 w-10 rounded-xl bg-teal-700 text-white flex items-center justify-center shadow-sm"><Icon Name="KeyRound" Class="h-5 w-5" /></div>
+                        <div>
+                            <h3 class="text-base font-black text-slate-900">
+                                @(ForcePasswordChange ? Tr("Définition du mot de passe obligatoire", "تعيين كلمة المرور الجديدة") : Tr("Modifier votre mot de passe personnel", "تغيير كلمة المرور الخاصة بحسابك"))
+                            </h3>
+                            <p class="text-xs text-slate-500">
+                                @(HasPassword
+                                    ? Tr("Saisissez votre mot de passe actuel puis choisissez un nouveau mot de passe fort (8 caractères minimum).", "أدخل كلمة المرور الحالية، ثم عيّن كلمة مرور جديدة قوية (8 أحرف على الأقل).")
+                                    : Tr("Première connexion : choisissez votre mot de passe (8 caractères minimum). Il remplacera le mot de passe vide.", "الدخول الأول: اختر كلمة مرورك (8 أحرف على الأقل). ستحل محل كلمة المرور الفارغة."))
+                            </p>
+                        </div>
+                    </div>
+
+                    <form method="post" action="/api/auth/change-password" class="space-y-4 max-w-md">
+                        <input type="hidden" name="__RequestVerificationToken" value="@AntiforgeryToken" />
+                        <input type="hidden" name="force" value="@(ForcePasswordChange ? "true" : "false")" />
+                        @if (HasPassword)
+                        {
+                            <div>
+                                <label class="block text-xs font-bold text-slate-700 mb-1">@Tr("Mot de passe actuel", "كلمة المرور الحالية") <span class="text-rose-500">*</span></label>
+                                <input type="password" name="currentPassword" required autocomplete="current-password" placeholder="••••••••"
+                                       class="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:border-teal-600 text-sm font-medium" />
+                            </div>
+                        }
+                        <div>
+                            <label class="block text-xs font-bold text-slate-700 mb-1">@Tr("Nouveau mot de passe", "كلمة المرور الجديدة") <span class="text-rose-500">*</span></label>
+                            <input type="password" name="newPassword" required minlength="8" autocomplete="new-password" placeholder="••••••••"
+                                   class="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:border-teal-600 text-sm font-medium" />
+                            <p class="text-[11px] text-slate-500 mt-1">@Tr("Au moins 8 caractères", "يجب أن تتكون من 8 أحرف على الأقل")</p>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-slate-700 mb-1">@Tr("Confirmer le mot de passe", "تأكيد كلمة المرور الجديدة") <span class="text-rose-500">*</span></label>
+                            <input type="password" name="confirmPassword" required minlength="8" autocomplete="new-password" placeholder="••••••••"
+                                   class="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:border-teal-600 text-sm font-medium" />
+                        </div>
+                        <button type="submit" class="px-6 py-2.5 bg-teal-700 hover:bg-teal-800 text-white rounded-xl text-sm font-bold shadow-sm transition-all flex items-center space-x-2 space-x-reverse">
+                            <Icon Name="Save" Class="h-4 w-4" /><span>@Tr("Enregistrer le mot de passe", "حفظ كلمة المرور")</span>
+                        </button>
+                    </form>
+                </div>
+
+                @if (IsAdmin)
+                {
+                    <div class="space-y-4">
+                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-slate-200">
+                            <div>
+                                <h3 class="text-base font-black text-slate-900 flex items-center gap-2">
+                                    <Icon Name="Users" Class="h-5 w-5 text-teal-600" /><span>@Tr("Gestion des comptes et rôles utilisateurs", "إدارة حسابات المستخدمين وصلاحياتهم")</span>
+                                </h3>
+                                <p class="text-xs text-slate-500">@Tr("Administrateur, Comptable des matières, Gestionnaire de stock, Technicien", "حسابات المسؤول، محاسب المادة، أمين المخزن، والتقني")</p>
+                            </div>
+                            <button type="button" @onclick="OpenNewUser"
+                                    class="inline-flex items-center gap-2 px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white rounded-xl text-xs font-bold shadow-sm transition-all active:scale-95">
+                                <Icon Name="Plus" Class="h-4 w-4" /><span>@Tr("Nouvel utilisateur", "مستخدم جديد")</span>
+                            </button>
+                        </div>
+
+                        <div class="overflow-x-auto rounded-xl border border-slate-200">
+                            <table class="w-full text-start text-sm">
+                                <thead class="bg-slate-50 text-slate-700 font-bold border-b border-slate-200">
+                                    <tr>
+                                        <th class="py-3 px-4">@Tr("Nom d’utilisateur", "اسم المستخدم")</th>
+                                        <th class="py-3 px-4">@Tr("Nom complet / Grade", "الاسم الكامل / الرتبة")</th>
+                                        <th class="py-3 px-4">@Tr("Rôle", "الدور الوظيفي")</th>
+                                        <th class="py-3 px-4 text-center">@Tr("Mot de passe", "حالة كلمة المرور")</th>
+                                        <th class="py-3 px-4 text-center">@Tr("Dernière connexion", "آخر دخول")</th>
+                                        <th class="py-3 px-4 text-center">@Tr("Actions", "إجراءات")</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-slate-100">
+                                    @foreach (var u in users)
+                                    {
+                                        var user = u;
+                                        <tr @key="user.Id" class="hover:bg-slate-50/70">
+                                            <td class="py-3 px-4 font-mono font-bold text-slate-900" dir="ltr">@user.Username</td>
+                                            <td class="py-3 px-4 font-semibold text-slate-800">@user.DisplayName</td>
+                                            <td class="py-3 px-4"><span class="text-xs px-2.5 py-1 rounded-full font-bold @RoleClass(user.Role)">@RoleLabel(user.Role)</span></td>
+                                            <td class="py-3 px-4 text-center">
+                                                @if (user.MustChangePassword)
+                                                {
+                                                    <span class="text-xs px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold">@Tr("À changer", "مطلوب تغييرها")</span>
+                                                }
+                                                else
+                                                {
+                                                    <span class="text-xs px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold">@Tr("Configuré", "مضبوطة")</span>
+                                                }
+                                            </td>
+                                            <td class="py-3 px-4 text-center text-xs text-slate-500 font-mono">@(user.LastLoginAt is null ? "—" : DateFormat.Date(user.LastLoginAt))</td>
+                                            <td class="py-3 px-4 text-center">
+                                                <div class="flex items-center justify-center space-x-2 space-x-reverse">
+                                                    <button type="button" @onclick="() => OpenEditUser(user)" class="p-1.5 text-slate-500 hover:text-teal-600 rounded-lg hover:bg-slate-100" title="@Tr("Modifier", "تعديل")">
+                                                        <Icon Name="Edit" Class="h-4 w-4" />
+                                                    </button>
+                                                    @if (user.Role != "ADMIN")
+                                                    {
+                                                        <button type="button" @onclick="() => HandleDeleteUser(user.Id)" class="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-slate-100" title="@Tr("Supprimer", "حذف")">
+                                                            <Icon Name="Trash2" Class="h-4 w-4" />
+                                                        </button>
+                                                    }
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+
+        @if (activeTab == "audit")
+        {
+            <div class="space-y-6">
+                <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-slate-200 pb-3">
+                    <div>
+                        <h2 class="text-lg font-black text-slate-800 flex items-center space-x-2 space-x-reverse">
+                            <Icon Name="Activity" Class="h-5 w-5 text-indigo-600" />
+                            <span>@Tr("Journal d’audit et de traçabilité (Audit Trail)", "سجل الرقابة والتتبع الأمني والإداري")</span>
+                        </h2>
+                        <p class="text-xs text-slate-500">
+                            @Tr("Registre inaltérable documentant les actions, mouvements et modifications du système", "سجل غير قابل للتعديل يوثق جميع العمليات، الحركات المحاسبية، وتعديلات المنظومة")
+                        </p>
+                    </div>
+                    <div class="flex items-center space-x-2 space-x-reverse">
+                        <div class="relative">
+                            <Icon Name="Search" Class="absolute start-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+                            <input type="text" value="@auditSearch" @oninput="OnAuditSearch" placeholder="@Tr("Rechercher dans l’audit...", "البحث في سجل الرقابة...")"
+                                   class="ps-8 pe-3 py-1.5 rounded-xl border border-slate-300 text-xs outline-none focus:ring-2 focus:ring-indigo-500/20" />
+                        </div>
+                        <button type="button" @onclick="() => LoadAuditLogsAsync(auditSearch)" class="p-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl transition-colors" title="@Tr("Actualiser", "تحديث السجل")">
+                            <Icon Name="RefreshCw" Class="@($"h-4 w-4 {(loadingAudit ? "animate-spin" : "")}")" />
+                        </button>
+                    </div>
+                </div>
+
+                <div class="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-start text-xs">
+                            <thead class="bg-slate-50 text-slate-700 font-bold border-b border-slate-200">
+                                <tr>
+                                    <th class="py-3 px-4 w-40">@Tr("Date & Heure", "التاريخ والتوقيت")</th>
+                                    <th class="py-3 px-4">@Tr("Utilisateur", "المستخدم")</th>
+                                    <th class="py-3 px-4">@Tr("Opération", "الإجراء والعملية")</th>
+                                    <th class="py-3 px-4">@Tr("Entité", "الكيان / المعرف")</th>
+                                    <th class="py-3 px-4">@Tr("Détails", "التفاصيل والملاحظات")</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-100">
+                                @if (loadingAudit)
+                                {
+                                    <tr><td colspan="5" class="py-8 text-center text-slate-400 font-bold">@Tr("Chargement du journal d’audit...", "جاري تحميل سجل الرقابة...")</td></tr>
+                                }
+                                else if (auditLogs.Count == 0)
+                                {
+                                    <tr><td colspan="5" class="py-8 text-center text-slate-400 font-semibold">@Tr("Aucune opération enregistrée dans l’audit", "لا توجد عمليات مسجلة في الرقابة حالياً")</td></tr>
+                                }
+                                else
+                                {
+                                    @foreach (var log in auditLogs)
+                                    {
+                                        <tr @key="log.Id" class="hover:bg-slate-50/80 transition-colors">
+                                            <td class="py-2.5 px-4 font-mono text-[11px] text-slate-500 whitespace-nowrap" dir="ltr">@DateFormat.DateTimeText(log.CreatedAt)</td>
+                                            <td class="py-2.5 px-4">
+                                                <span class="font-bold text-slate-800">@(log.DisplayName ?? log.Username ?? "Système")</span>
+                                                <span class="text-[10px] text-slate-400 block font-mono" dir="ltr">@($"@{log.Username ?? "system"}")</span>
+                                            </td>
+                                            <td class="py-2.5 px-4">
+                                                <span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">@log.Action</span>
+                                            </td>
+                                            <td class="py-2.5 px-4 font-mono text-slate-600 text-[11px]" dir="ltr">
+                                                @log.EntityType @(string.IsNullOrEmpty(log.EntityId) ? "" : $"({(log.EntityId.Length > 8 ? log.EntityId[^8..] : log.EntityId)})")
+                                            </td>
+                                            <td class="py-2.5 px-4 text-slate-700 leading-relaxed font-medium">@log.Details</td>
+                                        </tr>
+                                    }
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        }
+
+        @if (activeTab == "connection" && IsAdmin)
+        {
+            @ConnectionPanel(inputClass)
+        }
+
+        @if (activeTab == "backup")
+        {
+            <div class="w-full space-y-6">
+                <div class="border-b border-slate-200 pb-3">
+                    <h2 class="text-lg font-black text-slate-800 flex items-center space-x-2 space-x-reverse">
+                        <Icon Name="Database" Class="h-5 w-5 text-teal-600" />
+                        <span>@Tr("Sauvegardes et gestion de la base de données", "النسخ الاحتياطي وإدارة قاعدة البيانات")</span>
+                    </h2>
+                    <p class="text-xs text-slate-500">
+                        @Tr("Base de données locale SQLite sécurisée fonctionnant en mode WAL autonome sans aucune dépendance réseau externe",
+                            "قاعدة بيانات SQLite محلية وآمنة وتعمل بنمط WAL بدون أي اتصال خارجي")
+                    </p>
+                </div>
+
+                @if (stats is not null)
+                {
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                        <div class="bg-slate-50 p-4 rounded-xl border border-slate-200 text-center">
+                            <div class="text-2xl font-black text-teal-700">@stats.TotalEquipment</div>
+                            <div class="text-xs font-bold text-slate-500 mt-1">@Tr("Équipements enregistrés", "تجهيز مسجل")</div>
+                        </div>
+                        <div class="bg-slate-50 p-4 rounded-xl border border-slate-200 text-center">
+                            <div class="text-2xl font-black text-blue-700">@stats.TotalDocuments</div>
+                            <div class="text-xs font-bold text-slate-500 mt-1">@Tr("Documents comptables", "سند محاسبي")</div>
+                        </div>
+                        <div class="bg-slate-50 p-4 rounded-xl border border-slate-200 text-center">
+                            <div class="text-2xl font-black text-indigo-700">@stats.TotalMovements</div>
+                            <div class="text-xs font-bold text-slate-500 mt-1">@Tr("Mouvements matière", "حركة مادية")</div>
+                        </div>
+                        <div class="bg-slate-50 p-4 rounded-xl border border-slate-200 text-center">
+                            <div class="text-2xl font-black text-amber-700">Actif</div>
+                            <div class="text-xs font-bold text-slate-500 mt-1">@Tr("Registre C13", "قيد دفتر C13")</div>
+                        </div>
+                    </div>
+                }
+
+                <div class="p-6 bg-slate-50 rounded-2xl border border-slate-200 space-y-4">
+                    <h3 class="text-sm font-bold text-slate-800">@Tr("Création de sauvegarde instantanée (Instant Backup)", "إنشاء نسخة احتياطية فورية")</h3>
+                    <p class="text-xs text-slate-600 leading-relaxed">
+                        @Tr("Une copie instantanée et cohérente de la base de données est générée et archivée dans le répertoire désigné :",
+                            "يتم أخذ نسخة حية متكاملة ومتطابقة لحظياً من قاعدة البيانات وتخزينها في المجلد المحدد :")
+                        <span class="font-mono font-bold text-slate-800 block mt-1 bg-white p-2 rounded border border-slate-200" dir="ltr">
+                            @(string.IsNullOrEmpty(stats?.BackupDirectory) ? "C:\\LogeciBackups" : stats.BackupDirectory)
+                        </span>
+                    </p>
+
+                    <div class="flex flex-wrap items-center gap-3 pt-2">
+                        <button type="button" @onclick="HandleCreateBackup" disabled="@saving"
+                                class="flex items-center space-x-2 space-x-reverse px-5 py-2.5 bg-teal-700 hover:bg-teal-800 text-white rounded-xl text-xs font-bold shadow-md transition-all active:scale-[0.98]">
+                            <Icon Name="Download" Class="h-4 w-4" />
+                            <span>@(saving ? Tr("Création en cours...", "جاري أخذ النسخة الاحتياطية...") : Tr("Créer une sauvegarde maintenant", "إنشاء نسخة احتياطية في المجلد"))</span>
+                        </button>
+                        <a href="/api/settings/backup/download" download
+                           class="flex items-center space-x-2 space-x-reverse px-5 py-2.5 bg-slate-800 hover:bg-slate-900 text-white rounded-xl text-xs font-bold shadow-md transition-all active:scale-[0.98]">
+                            <Icon Name="Database" Class="h-4 w-4 text-emerald-400" />
+                            <span>@Tr("Télécharger directement le fichier .db", "تنزيل ملف قاعدة البيانات مباشرة (.db)")</span>
+                        </a>
+                        @if (IsAdmin)
+                        {
+                            <button type="button" @onclick="OpenRestore"
+                                    class="flex items-center space-x-2 space-x-reverse px-5 py-2.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold shadow-md transition-all active:scale-[0.98]">
+                                <Icon Name="Upload" Class="h-4 w-4" /><span>@Tr("Restaurer une sauvegarde (.db)…", "استرجاع نسخة احتياطية (.db)…")</span>
+                            </button>
+                        }
+                    </div>
+                </div>
+
+                <div class="rounded-2xl border border-blue-200 bg-blue-50 p-5 text-sm text-blue-950">
+                    <h3 class="font-black">@Tr("Sauvegarde automatique et procédure de restauration", "النسخ التلقائي والاسترجاع")</h3>
+                    <p class="mt-2 text-xs leading-relaxed">
+                        @(L.IsAr
+                            ? $"ما دام GEMI مشغلاً تُنشأ نسخة احتياطية تلقائياً مرة كل يوم (ملفات logeci-auto-AAAA-MM-JJ.db) في المجلد أعلاه، ويُحتفظ بآخر {stats?.AutoBackup?.Keep ?? 30} نسخة. لاسترجاع ملف استعمل زر « استرجاع نسخة احتياطية » أعلاه. تُحفظ نسخة سلامة قبل الاستبدال."
+                            : $"Tant que GEMI est lancé, une sauvegarde est créée automatiquement une fois par jour (fichiers logeci-auto-AAAA-MM-JJ.db) dans le dossier ci-dessus ; les {stats?.AutoBackup?.Keep ?? 30} plus récentes sont conservées. Pour restaurer un fichier, utilisez le bouton « Restaurer une sauvegarde » ci-dessus. Une copie de sécurité est créée avant le remplacement.")
+                    </p>
+                    @if (stats?.AutoBackup is { } auto)
+                    {
+                        <p class="mt-3 rounded-lg bg-white px-3 py-2 text-xs font-bold text-slate-800">
+                            @(auto.LastAt is { } lastAt
+                                ? (L.IsAr
+                                    ? $"آخر نسخة تلقائية : {DateFormat.DateTimeText(lastAt)} ({auto.Count} محفوظة)"
+                                    : $"Dernière sauvegarde automatique : {DateFormat.DateTimeText(lastAt)} ({auto.Count} conservée(s))")
+                                : Tr("Aucune sauvegarde automatique pour l’instant (la première est faite une minute après le démarrage).", "لا توجد نسخة تلقائية بعد (تُنشأ الأولى بعد دقيقة من التشغيل)."))
+                            @if (!string.IsNullOrEmpty(auto.LastError))
+                            {
+                                <span class="mt-1 block text-red-700">@Tr("Dernière erreur : ", "آخر خطأ : ")@auto.LastError</span>
+                            }
+                        </p>
+                    }
+                </div>
+
+                @if (IsAdmin)
+                {
+                    <div class="rounded-2xl border-2 border-red-300 bg-red-50 p-5 text-red-950">
+                        <h3 class="flex items-center gap-2 font-black text-red-800">
+                            <Icon Name="AlertTriangle" Class="h-5 w-5" />
+                            @Tr("Zone dangereuse — Réinitialiser la base de données", "منطقة خطرة — إعادة تهيئة قاعدة البيانات")
+                        </h3>
+                        <p class="mt-2 text-xs leading-relaxed">
+                            @Tr("Efface uniquement les équipements, les consommables et les documents réalisés (O.M, B.C, C7, C11, C12…) avec leurs mouvements et maintenances. Tout le reste est conservé : catégories, comptes utilisateurs, unités, magasins, emplacements, personnel et paramètres. Une sauvegarde complète est créée automatiquement avant l’effacement.",
+                                "يحذف فقط التجهيزات والمستهلكات والوثائق المنجزة (O.M وB.C وC7 وC11 وC12…) مع حركاتها وصيانتها. يُحتفظ بكل ما عدا ذلك: الأصناف وحسابات المستخدمين والوحدات والمخازن وأماكن التخزين والأفراد والإعدادات. تُنشأ نسخة احتياطية كاملة تلقائياً قبل الحذف.")
+                        </p>
+                        <button type="button" @onclick="OpenReset" class="mt-4 inline-flex items-center gap-2 rounded-xl bg-red-700 px-5 py-2.5 text-xs font-bold text-white shadow-md hover:bg-red-800">
+                            <Icon Name="Trash2" Class="h-4 w-4" />@Tr("Réinitialiser la base de données…", "إعادة تهيئة قاعدة البيانات…")
+                        </button>
+                    </div>
+                }
+            </div>
+        }
+    </section>
+
+    @* MODAL: RESTORE A .db BACKUP *@
+    @if (modal == "restore")
+    {
+        <div class="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4" role="dialog" aria-modal="true">
+            <div class="bg-white rounded-2xl shadow-2xl w-[70vw] max-w-[900px] max-h-[92vh] overflow-y-auto">
+                <div class="sticky top-0 bg-white z-10 px-6 py-4 border-b flex items-center justify-between">
+                    <h2 class="font-black text-slate-900">@(Tr("Restaurer une sauvegarde", "استرجاع نسخة احتياطية"))</h2>
+                    <button type="button" @onclick="CloseModal" class="p-2 rounded-lg hover:bg-slate-100" aria-label="Fermer"><Icon Name="X" Class="h-5 w-5" /></button>
+                </div>
+                <div class="p-6">
+            @if (restoreDone.Length > 0)
+            {
+                <div class="space-y-4">
+                    <div class="flex items-start gap-2 rounded-xl border border-emerald-300 bg-emerald-50 p-4 text-sm font-bold text-emerald-900">
+                        <Icon Name="CheckCircle2" Class="mt-0.5 h-5 w-5 shrink-0" /><span class="break-all">@restoreDone</span>
+                    </div>
+                    <div class="flex justify-end">
+                        <button type="button" @onclick='() => Nav.NavigateTo("/", forceLoad: true)' class="rounded-xl bg-teal-700 px-5 py-2.5 text-sm font-bold text-white hover:bg-teal-800">
+                            @Tr("Recharger l’application", "إعادة تحميل التطبيق")
+                        </button>
+                    </div>
+                </div>
+            }
+            else
+            {
+                <div class="space-y-4">
+                    <div class="rounded-xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-950">
+                        @Tr("Toutes les données actuelles seront remplacées par celles du fichier choisi (comptes utilisateurs compris). Une copie de sécurité de la base actuelle est créée automatiquement dans le dossier des sauvegardes. Après la restauration, redémarrez LOGECI.",
+                            "ستُستبدل جميع البيانات الحالية ببيانات الملف المختار (بما فيها حسابات المستخدمين). تُنشأ تلقائياً نسخة سلامة من القاعدة الحالية في مجلد النسخ الاحتياطية. بعد الاسترجاع أعد تشغيل LOGECI.")
+                    </div>
+                    <label class="block">
+                        <span class="block text-xs font-bold text-slate-600 mb-1.5">@Tr("Fichier de sauvegarde (.db)", "ملف النسخة الاحتياطية (.db)")</span>
+                        <InputFile accept=".db" OnChange="e => restoreForm.File = e.File" class="@inputClass" />
+                    </label>
+                    <label class="flex items-start gap-2 text-sm font-bold text-slate-800">
+                        <input type="checkbox" @bind="restoreForm.Acknowledged" class="mt-1 h-4 w-4 accent-amber-600" />
+                        @Tr("Je comprends que les données actuelles seront remplacées.", "أدرك أن البيانات الحالية ستُستبدل.")
+                    </label>
+                    <label class="block">
+                        <span class="block text-xs font-bold text-slate-600 mb-1.5">@Tr("Votre mot de passe administrateur", "كلمة مرور حسابك الإداري")</span>
+                        <input type="password" autocomplete="current-password" @bind="restoreForm.Password" @bind:event="oninput" class="@inputClass" />
+                    </label>
+                    @if (restoreError.Length > 0)
+                    {
+                        <div class="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm font-bold text-red-700">
+                            <Icon Name="AlertCircle" Class="h-4 w-4 shrink-0" />@restoreError
+                        </div>
+                    }
+                    <div class="flex justify-end gap-3 pt-2">
+                        <button type="button" disabled="@restoring" @onclick="CloseModal" class="rounded-xl border border-slate-300 px-5 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50">@Tr("Annuler", "إلغاء")</button>
+                        <button type="button" @onclick="HandleRestore" disabled="@(!CanSubmitRestore || restoring)"
+                                class="inline-flex items-center gap-2 rounded-xl bg-amber-600 px-5 py-2.5 text-sm font-bold text-white shadow-md hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-40">
+                            <Icon Name="@(restoring ? "RefreshCw" : "Upload")" Class="@($"h-4 w-4 {(restoring ? "animate-spin" : "")}")" />
+                            @(restoring ? Tr("Restauration…", "جاري الاسترجاع…") : Tr("Restaurer", "استرجاع"))
+                        </button>
+                    </div>
+                </div>
+            }
+                </div>
+            </div>
+        </div>
+    }
+
+    @* MODAL: FACTORY RESET CONFIRMATION *@
+    @if (modal == "reset")
+    {
+        <div class="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4" role="dialog" aria-modal="true">
+            <div class="bg-white rounded-2xl shadow-2xl w-[70vw] max-w-[900px] max-h-[92vh] overflow-y-auto">
+                <div class="sticky top-0 bg-white z-10 px-6 py-4 border-b flex items-center justify-between">
+                    <h2 class="font-black text-slate-900">@(Tr("Confirmer la réinitialisation complète", "تأكيد إعادة التهيئة الكاملة"))</h2>
+                    <button type="button" @onclick="CloseModal" class="p-2 rounded-lg hover:bg-slate-100" aria-label="Fermer"><Icon Name="X" Class="h-5 w-5" /></button>
+                </div>
+                <div class="p-6">
+            <div class="space-y-4">
+                <div class="rounded-xl border border-red-300 bg-red-50 p-4 text-sm text-red-900">
+                    <p class="font-black">@Tr("Cette action est irréversible depuis l’application.", "لا يمكن التراجع عن هذا الإجراء من داخل التطبيق.")</p>
+                    <p class="mt-1 text-xs">
+                        @Tr("Seule la sauvegarde créée automatiquement juste avant permettra de récupérer les données (bouton « Restaurer une sauvegarde »).",
+                            "وحدها النسخة الاحتياطية المنشأة تلقائياً قبل الحذف تسمح باسترجاع البيانات (زر « استرجاع نسخة احتياطية »).")
+                    </p>
+                </div>
+                <label class="flex items-start gap-2 text-sm font-bold text-slate-800">
+                    <input type="checkbox" @bind="resetForm.Acknowledged" class="mt-1 h-4 w-4 accent-red-700" />
+                    @Tr("Je comprends que les équipements, consommables et documents seront effacés (catégories, comptes, structure et paramètres conservés).",
+                        "أدرك أن التجهيزات والمستهلكات والوثائق ستُحذف (مع الاحتفاظ بالأصناف والحسابات والهيكل والإعدادات).")
+                </label>
+                <label class="block">
+                    <span class="block text-xs font-bold text-slate-600 mb-1.5">@Tr("Votre mot de passe administrateur", "كلمة مرور حسابك الإداري")</span>
+                    <input type="password" autocomplete="current-password" @bind="resetForm.Password" @bind:event="oninput" class="@inputClass" />
+                </label>
+                <label class="block">
+                    <span class="block text-xs font-bold text-slate-600 mb-1.5">@(L.IsAr ? $"اكتب {DatabaseAdministration.ResetPhrase} للتأكيد" : $"Tapez {DatabaseAdministration.ResetPhrase} pour confirmer")</span>
+                    <input type="text" dir="ltr" spellcheck="false" @bind="resetForm.Confirmation" @bind:event="oninput" onpaste="return false;"
+                           placeholder="@DatabaseAdministration.ResetPhrase" class="@($"{inputClass} font-mono tracking-widest")" />
+                </label>
+                @if (resetError.Length > 0)
+                {
+                    <div class="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm font-bold text-red-700">
+                        <Icon Name="AlertCircle" Class="h-4 w-4 shrink-0" />@resetError
+                    </div>
+                }
+                <div class="flex justify-end gap-3 pt-2">
+                    <button type="button" disabled="@resetting" @onclick="CloseModal" class="rounded-xl border border-slate-300 px-5 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50">@Tr("Annuler", "إلغاء")</button>
+                    <button type="button" @onclick="HandleReset" disabled="@(!CanSubmitReset || resetting)"
+                            class="inline-flex items-center gap-2 rounded-xl bg-red-700 px-5 py-2.5 text-sm font-bold text-white shadow-md hover:bg-red-800 disabled:cursor-not-allowed disabled:opacity-40">
+                        <Icon Name="@(resetting ? "RefreshCw" : "Trash2")" Class="@($"h-4 w-4 {(resetting ? "animate-spin" : "")}")" />
+                        @(resetting ? Tr("Sauvegarde puis effacement…", "جاري النسخ ثم الحذف…") : Tr("Réinitialiser définitivement", "إعادة التهيئة نهائياً"))
+                    </button>
+                </div>
+            </div>
+                </div>
+            </div>
+        </div>
+    }
+
+    @* MODAL: USER (ADD / EDIT) *@
+    @if (modal == "user")
+    {
+        <div class="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4" role="dialog" aria-modal="true">
+            <div class="bg-white rounded-2xl shadow-2xl w-[70vw] max-w-[900px] max-h-[92vh] overflow-y-auto">
+                <div class="sticky top-0 bg-white z-10 px-6 py-4 border-b flex items-center justify-between">
+                    <h2 class="font-black text-slate-900">@(userForm.Id is null ? Tr("Ajouter un nouvel utilisateur", "إضافة مستخدم جديد") : Tr("Modifier l’utilisateur", "تعديل بيانات المستخدم"))</h2>
+                    <button type="button" @onclick="CloseModal" class="p-2 rounded-lg hover:bg-slate-100" aria-label="Fermer"><Icon Name="X" Class="h-5 w-5" /></button>
+                </div>
+                <div class="p-6">
+            <form @onsubmit="HandleSaveUser" class="space-y-4">
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1">@Tr("Nom d’utilisateur (Username)", "اسم المستخدم (Username)")</label>
+                    <input type="text" required @bind="userForm.Username" placeholder="comptable1" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-mono" dir="ltr" />
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1">@Tr("Nom complet et Grade", "الاسم الكامل / الرتبة")</label>
+                    <input type="text" required @bind="userForm.DisplayName" placeholder="الرائد / مسؤول عتاد الإعلام الآلي" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1">@Tr("Rôle & Permissions", "الدور والصلاحية")</label>
+                    <select @bind="userForm.Role" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-semibold">
+                        <option value="ADMIN">@Tr("Administrateur (Tous droits)", "مسؤول المنظومة (كامل الصلاحيات)")</option>
+                        <option value="MATERIAL_ACCOUNTANT">@Tr("Comptable des matières (Validation)", "محاسب المادة (إقرار واعتماد السندات)")</option>
+                        <option value="STOREKEEPER">@Tr("Gestionnaire de stock / Magasinier", "أمين المخزن (تحويل وجرد وتوزيع العتاد)")</option>
+                        <option value="TECHNICIAN">@Tr("Technicien de maintenance", "تقني صيانة (سندات التصليح C7)")</option>
+                        <option value="VIEWER">@Tr("Consultant en lecture seule", "مستعرض للاطلاع فقط")</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1">
+                        @(userForm.Id is not null ? Tr("Nouveau mot de passe (laisser vide pour ne pas changer)", "كلمة مرور جديدة (اتركه فارغاً دون تغيير)") : Tr("Mot de passe initial (optionnel)", "كلمة المرور الأولية (اختياري)"))
+                    </label>
+                    <input type="password" autocomplete="new-password" @bind="userForm.Password"
+                           placeholder="@(userForm.Id is not null ? "••••••••" : Tr("Laisser vide pour exiger la création à la connexion", "اتركه فارغاً ليُطلب منه تعيينها عند الدخول"))"
+                           class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-mono" />
+                </div>
+                <div class="flex items-center space-x-2 space-x-reverse pt-2">
+                    <input type="checkbox" id="user-force-pwd" @bind="userForm.MustChangePassword" class="rounded text-teal-600 focus:ring-teal-500 h-4 w-4" />
+                    <label for="user-force-pwd" class="text-xs font-bold text-slate-700 cursor-pointer">
+                        @Tr("Forcer le changement de mot de passe à la première connexion", "إلزام المستخدم بتغيير كلمة المرور فور دخوله")
+                    </label>
+                </div>
+                <div class="flex items-center justify-end space-x-2 space-x-reverse pt-4 border-t border-slate-100">
+                    <button type="button" @onclick="CloseModal" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold">@Tr("Annuler", "إلغاء")</button>
+                    <button type="submit" disabled="@saving" class="px-5 py-2 bg-teal-700 hover:bg-teal-800 text-white rounded-xl text-xs font-bold">
+                        @(saving ? Tr("Enregistrement...", "جاري الحفظ...") : Tr("Enregistrer l’utilisateur", "حفظ المستخدم"))
+                    </button>
+                </div>
+            </form>
+                </div>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private static string RoleClass(string role) => role switch
+    {
+        "ADMIN" => "bg-purple-100 text-purple-800",
+        "MATERIAL_ACCOUNTANT" => "bg-blue-100 text-blue-800",
+        "STOREKEEPER" => "bg-emerald-100 text-emerald-800",
+        _ => "bg-slate-100 text-slate-700",
+    };
+
+    private string RoleLabel(string role) => role switch
+    {
+        "ADMIN" => Tr("Administrateur", "مسؤول المنظومة"),
+        "MATERIAL_ACCOUNTANT" => Tr("Comptable Matières", "محاسب المادة"),
+        "STOREKEEPER" => Tr("Magasinier", "أمين المخزن"),
+        "TECHNICIAN" => Tr("Technicien", "تقني صيانة"),
+        _ => Tr("Consultant", "مستعرض"),
+    };
+
+    /// <summary>ConnectionSettingsPanel : mode réseau de ce PC (appliqué au prochain démarrage).</summary>
+    private RenderFragment ConnectionPanel(string inputClass) => __builder =>
+    {
+        if (connectionForm is null)
+        {
+            <div class="flex items-center gap-2 p-6 text-sm text-slate-500"><Icon Name="RefreshCw" Class="h-4 w-4 animate-spin" />@Tr("Chargement…", "جاري التحميل…")</div>
+            return;
+        }
+        var modes = new[]
+        {
+            ("local", "Monitor", Tr("Poste autonome", "جهاز مستقل"), Tr("GEMI n’est utilisé que sur ce PC.", "يُستعمل GEMI على هذا الجهاز فقط.")),
+            ("server", "Server", Tr("PC administrateur — partager la base", "جهاز المسؤول — مشاركة القاعدة"),
+                Tr("Ce PC garde la base de données. Les autres PC de l’intranet s’y connectent avec un navigateur.", "يحتفظ هذا الجهاز بقاعدة البيانات، وتتصل به أجهزة الشبكة الداخلية عبر المتصفح.")),
+            ("client", "Laptop", Tr("Poste client — se connecter au PC administrateur", "جهاز عميل — الاتصال بجهاز المسؤول"),
+                Tr("Ce PC ouvre directement le GEMI du PC administrateur (même base, temps réel).", "يفتح هذا الجهاز GEMI الخاص بجهاز المسؤول مباشرة (نفس القاعدة وفي الوقت الحقيقي).")),
+        };
+        var port = connectionForm.Port > 0 ? connectionForm.Port : ConnectionConfig.DefaultPort;
+        var shareUrls = addresses.Select(a => $"http://{a.Address}:{port}").ToList();
+        <form @onsubmit="SaveConnection" class="w-full space-y-6">
+            <div class="border-b border-slate-200 pb-3">
+                <h2 class="text-lg font-black text-slate-800">@Tr("Connexion & réseau (intranet)", "الاتصال والشبكة (الشبكة الداخلية)")</h2>
+                <p class="text-xs text-slate-500">
+                    @Tr("Ce réglage concerne le PC qui exécute GEMI : ", "يخص هذا الإعداد الجهاز الذي يشغّل GEMI : ")
+                    <span class="font-mono font-bold text-slate-700" dir="ltr">@Environment.MachineName</span>
+                    @(listeningOnNetwork ? Tr(" — actuellement partagé sur le réseau.", " — مُشارك حالياً على الشبكة.") : Tr(" — actuellement accessible depuis ce PC seulement.", " — متاح حالياً من هذا الجهاز فقط."))
+                </p>
+            </div>
+
+            <div class="grid gap-3 md:grid-cols-2">
+                @foreach (var (id, icon, title, text) in modes)
+                {
+                    var modeId = id;
+                    var active = connectionForm.Mode == modeId;
+                    <label @key="modeId" class="flex cursor-pointer gap-3 rounded-2xl border-2 p-4 transition-colors @(active ? "border-teal-600 bg-teal-50" : "border-slate-200 bg-white hover:border-slate-300")">
+                        <input type="radio" name="mode" value="@modeId" checked="@active" @onchange="() => connectionForm.Mode = modeId" class="mt-1 h-4 w-4 accent-teal-700" />
+                        <span>
+                            <span class="flex items-center gap-2 text-sm font-black text-slate-800"><Icon Name="@icon" Class="h-4 w-4 text-teal-700" />@title</span>
+                            <span class="mt-1 block text-xs text-slate-600">@text</span>
+                        </span>
+                    </label>
+                }
+            </div>
+
+            @if (connectionForm.Mode == "server")
+            {
+                <div class="space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-5">
+                    <label class="block max-w-xs text-xs font-bold text-slate-700">
+                        @Tr("Port réseau", "منفذ الشبكة")
+                        <input type="number" min="1024" max="65535" @bind="connectionForm.Port" class="@($"{inputClass} mt-1 font-mono")" dir="ltr" />
+                    </label>
+                    <div class="text-xs text-slate-700">
+                        <p class="font-bold">@Tr("Adresse à saisir sur les postes clients :", "العنوان الذي يُدخل في الأجهزة العميلة :")</p>
+                        @if (shareUrls.Count == 0)
+                        {
+                            <p class="mt-1 text-amber-700">@Tr("Aucune carte réseau détectée.", "لم يُكتشف أي اتصال شبكة.")</p>
+                        }
+                        @foreach (var url in shareUrls)
+                        {
+                            var address = url;
+                            <div @key="address" class="mt-2 flex items-center gap-2">
+                                <code dir="ltr" class="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-mono font-bold text-slate-800">@address</code>
+                                <button type="button" @onclick="() => CopyAddress(address)" class="rounded-lg border border-slate-300 bg-white p-1.5 text-slate-600 hover:bg-slate-100" title="@Tr("Copier", "نسخ")">
+                                    <Icon Name="Copy" Class="h-3.5 w-3.5" />
+                                </button>
+                            </div>
+                        }
+                    </div>
+                    @Hint(Tr("Donnez à ce PC une adresse IP fixe sur l’intranet, laissez-le allumé avec GEMI lancé, et créez un compte utilisateur pour chaque personne du bureau de maintenance. Autorisez GEMI dans le pare-feu Windows (réseaux privés et domaine uniquement).",
+                        "خصص لهذا الجهاز عنوان IP ثابتاً في الشبكة الداخلية، واتركه مشغلاً مع GEMI، وأنشئ حساباً لكل فرد من مكتب الصيانة. اسمح لـ GEMI في جدار حماية Windows (الشبكات الخاصة والنطاق فقط)."))
+                </div>
+            }
+
+            @if (connectionForm.Mode == "client")
+            {
+                <div class="space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-5">
+                    <div class="grid gap-3 sm:grid-cols-[1fr_10rem]">
+                        <label class="block text-xs font-bold text-slate-700">
+                            @Tr("Adresse IP du PC administrateur", "عنوان IP لجهاز المسؤول")
+                            <input type="text" required @bind="connectionForm.ServerAddress" @bind:event="oninput" placeholder="192.168.1.10" class="@($"{inputClass} mt-1 font-mono")" dir="ltr" />
+                        </label>
+                        <label class="block text-xs font-bold text-slate-700">
+                            @Tr("Port", "المنفذ")
+                            <input type="number" min="1024" max="65535" @bind="connectionForm.Port" class="@($"{inputClass} mt-1 font-mono")" dir="ltr" />
+                        </label>
+                    </div>
+                    @if (!string.IsNullOrWhiteSpace(connectionForm.ServerAddress))
+                    {
+                        <a href="@($"http://{connectionForm.ServerAddress}:{port}")" target="_blank" rel="noreferrer" class="inline-block text-xs font-bold text-teal-700 underline" dir="ltr">
+                            @Tr("Tester : ", "اختبار : ")http://@connectionForm.ServerAddress:@port
+                        </a>
+                    }
+                    @Hint(Tr("Au prochain lancement, GEMI ouvrira le PC administrateur. Si celui-ci ne répond pas, aucune base locale ne sera créée ni ouverte.",
+                        "عند التشغيل القادم سيفتح GEMI جهاز المسؤول. إذا لم يستجب، لن تُنشأ أو تُفتح أي قاعدة محلية."))
+                </div>
+            }
+
+            <div class="flex justify-end">
+                <button type="submit" disabled="@savingConnection" class="inline-flex items-center gap-2 rounded-xl bg-teal-700 px-5 py-2.5 text-sm font-bold text-white shadow-md hover:bg-teal-800 disabled:opacity-50">
+                    <Icon Name="@(savingConnection ? "RefreshCw" : "Save")" Class="@($"h-4 w-4 {(savingConnection ? "animate-spin" : "")}")" />
+                    @Tr("Enregistrer", "حفظ")
+                </button>
+            </div>
+        </form>
+    };
+
+    private static RenderFragment Hint(string text) => __builder =>
+    {
+        <p class="flex items-start gap-2 text-xs leading-relaxed text-slate-600">
+            <Icon Name="Info" Class="mt-0.5 h-4 w-4 shrink-0 text-blue-600" />
+            <span>@text</span>
+        </p>
+    };
+}

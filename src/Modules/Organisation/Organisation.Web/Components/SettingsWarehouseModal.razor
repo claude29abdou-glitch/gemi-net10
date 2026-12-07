@@ -1,0 +1,51 @@
+@* Fenêtre magasin (MODAL: WAREHOUSE FORM de settings/page.jsx). *@
+@using GEMI.Modules.Organisation.Core.Features.Settings
+
+<div class="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200">
+        <h3 class="text-base font-black text-slate-800 mb-4">
+            @(string.IsNullOrEmpty(Form.Id) ? L.Tr("Ajouter un magasin", "إضافة مخزن جديد") : L.Tr("Modifier le magasin", "تعديل المخزن"))
+        </h3>
+        <form @onsubmit="OnSubmit" class="space-y-4">
+            <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">@L.Tr("Code magasin", "رمز المخزن")</label>
+                <input type="text" required value="@Form.Code" @oninput="e => Form.Code = (e.Value?.ToString() ?? string.Empty).ToUpperInvariant()" placeholder="MAG-02"
+                       class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-mono uppercase" dir="ltr" />
+            </div>
+            <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">@L.Tr("Nom (Arabe)", "الاسم (بالعربية)")</label>
+                <input type="text" required @bind="Form.NameAr" placeholder="المخزن الفرعي للإعلام الآلي" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" dir="rtl" />
+            </div>
+            <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">@L.Tr("Nom (Français)", "الاسم (بالفرنسية)")</label>
+                <input type="text" @bind="Form.NameFr" placeholder="Magasin Secondaire Informatique" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-sans" dir="ltr" />
+            </div>
+            <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">@L.Tr("Structure de rattachement", "الوحدة التابع لها")</label>
+                <select required @bind="Form.OrganizationalUnitId" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm">
+                    <option value="">— @L.Tr("Choisir la structure", "اختر الوحدة الإدارية") —</option>
+                    @foreach (var u in Structures.Where(u => u.IsAccountingEntity && u.ParentId is not null && u.IsActive))
+                    {
+                        <option value="@u.Id">@NameOf(u) (@u.Code)</option>
+                    }
+                </select>
+                <p class="mt-2 text-xs text-amber-700">@L.Tr("Changer cette structure transfère la responsabilité des équipements du magasin après confirmation. Les anciens documents sont conservés.", "تغيير المصلحة هنا ينقل مسؤولية عتاد المخزن بعد التأكيد. تبقى السندات السابقة محفوظة.")</p>
+            </div>
+            <div class="flex items-center justify-end space-x-2 space-x-reverse pt-4 border-t border-slate-100">
+                <button type="button" @onclick="OnClose" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold">@L.Tr("Annuler", "إلغاء")</button>
+                <button type="submit" disabled="@Saving" class="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold">@L.Tr("Enregistrer", "حفظ")</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public WarehouseForm Form { get; set; } = default!;
+    [Parameter] public IReadOnlyList<StructureRow> Structures { get; set; } = [];
+    [Parameter] public bool Saving { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback OnSubmit { get; set; }
+
+    private string NameOf(StructureRow s) =>
+        new[] { L.IsAr ? s.NameAr : s.NameFr, s.Name, L.IsAr ? s.NameFr : s.NameAr }.FirstOrDefault(v => !string.IsNullOrEmpty(v)) ?? "";
+}

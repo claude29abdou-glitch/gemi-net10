@@ -1,0 +1,97 @@
+@* Correction du bon de dépôt, du C7 et du bon d'enlèvement (fonction EditCaseModal de app/maintenance/page.jsx). *@
+@using GEMI.Modules.Maintenance.Core.Features.Cases
+
+<MaintenanceModal Title="@L.Tr("Corriger les documents de maintenance", "تصحيح وثائق الصيانة")" OnClose="OnClose"
+                  Subtitle="@($"{CaseRow.InventoryNumber} · {CaseFormFields.StatusLabel(CaseRow.Status, L.IsAr)}")">
+    <ChildContent>
+        <p class="text-xs font-bold text-slate-600">
+            @L.Tr("Corrigez les champs du bon de dépôt, du C7 et du bon d’enlèvement, puis réimprimez les documents.", "صحح حقول وصل الإيداع وC7 ووصل السحب ثم أعد طباعة الوثائق.")
+        </p>
+        <div class="grid gap-3 sm:grid-cols-2">
+            @Field("deposit_number", "N° bon de dépôt *", "رقم وصل الإيداع *")
+            @Field("deposited_at", "Date de dépôt *", "تاريخ الإيداع *", "date")
+            @Field("designation", "Désignation du matériel *", "تسمية العتاد *")
+            @Field("serial_number", "N° de série sur les documents", "الرقم التسلسلي على الوثائق")
+            @Field("depositor_name", "Dépositaire", "المودع")
+            @Field("holder_position", "Position", "المنصب / الموقع")
+            <label class="block">
+                <span class="@MaintenanceModal.LabelClass">@L.Tr("Service de maintenance interne", "مصلحة الصيانة الداخلية")</span>
+                <select value="@values.MaintenanceUnitId" @onchange="e => values.MaintenanceUnitId = e.Value?.ToString() ?? string.Empty" class="@MaintenanceModal.FieldClass">
+                    <option value="">—</option>
+                    @foreach (var unit in Units)
+                    {
+                        <option value="@unit.Id">@unit.Code — @(L.IsAr ? First(unit.NameAr, unit.Name) : First(unit.NameFr, unit.Name))</option>
+                    }
+                </select>
+            </label>
+            @Field("fault_description", "Résumé de la panne *", "ملخص العطل *", "textarea")
+            @Field("accessories", "Câbles et accessoires", "الكوابل والملحقات", "textarea")
+            @Field("internal_diagnosis", "Diagnostic interne", "التشخيص الداخلي", "textarea")
+            @Field("internal_work", "Travaux internes", "الأعمال الداخلية", "textarea")
+            @Field("internal_technician", "Technicien interne", "فني الصيانة الداخلية")
+        </div>
+        @if (!string.IsNullOrEmpty(CaseRow.C7DocumentId))
+        {
+            <div class="grid gap-3 border-t border-slate-200 pt-4 sm:grid-cols-2">
+                <h3 class="sm:col-span-2 font-black text-orange-800">C7</h3>
+                @Field("c7_number", "N° C7 *", "رقم C7 *")
+                @Field("external_sent_at", "Date d’envoi externe *", "تاريخ الإرسال الخارجي *", "date")
+                @Field("external_service", "Service réparateur *", "مصلحة التصليح *")
+                @Field("external_reason", "Motif d’envoi *", "سبب الإرسال *", "textarea")
+                @Field("external_return_at", "Date de retour externe", "تاريخ العودة الخارجية", "date")
+                @Field("external_work", "Travaux externes", "الأعمال الخارجية", "textarea")
+                @Field("external_cost", "Coût externe", "تكلفة التصليح الخارجي", "number")
+                @if (CaseRow.Status == "Irreparable")
+                {
+                    @Field("irreparable_report", "Rapport d’irréparabilité", "تقرير عدم قابلية الإصلاح", "textarea")
+                }
+            </div>
+        }
+        @if (!string.IsNullOrEmpty(CaseRow.PickupNumber))
+        {
+            <div class="grid gap-3 border-t border-slate-200 pt-4 sm:grid-cols-2">
+                <h3 class="sm:col-span-2 font-black text-emerald-800">@L.Tr("Bon d’enlèvement", "وصل السحب")</h3>
+                @Field("pickup_number", "N° bon d’enlèvement *", "رقم وصل السحب *")
+                @Field("pickup_at", "Date d’enlèvement *", "تاريخ السحب *", "date")
+                @Field("intervention_summary", "Nature de l’intervention *", "طبيعة التدخل *", "textarea")
+            </div>
+        }
+    </ChildContent>
+    <Footer>
+        <button type="button" @onclick="OnClose" class="rounded-xl border border-slate-300 px-4 py-2 text-sm font-bold">@L.Tr("Annuler", "إلغاء")</button>
+        <button type="button" disabled="@Saving" @onclick="() => OnSubmit.InvokeAsync(values)" class="rounded-xl bg-teal-700 px-5 py-2 text-sm font-black text-white disabled:opacity-50">
+            @(Saving ? L.Tr("Enregistrement...", "جاري الحفظ...") : L.Tr("Enregistrer les corrections", "حفظ التصحيحات"))
+        </button>
+    </Footer>
+</MaintenanceModal>
+
+@code {
+    [Parameter, EditorRequired] public MaintenanceCaseRow CaseRow { get; set; } = default!;
+    [Parameter] public IReadOnlyList<MaintenanceUnitOption> Units { get; set; } = [];
+    [Parameter] public bool Saving { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback<CaseForm> OnSubmit { get; set; }
+
+    private CaseForm values = new();
+
+    protected override void OnInitialized() => values = CaseFormFields.FromCase(CaseRow);
+
+    private static string First(string? value, string fallback) => string.IsNullOrEmpty(value) ? fallback : value;
+
+    private RenderFragment Field(string key, string fr, string ar, string type = "text") => __builder =>
+    {
+        <label @key="key" class="block">
+            <span class="@MaintenanceModal.LabelClass">@L.Tr(fr, ar)</span>
+            @if (type == "textarea")
+            {
+                <textarea rows="2" value="@CaseFormFields.Get(values, key)" @oninput="e => CaseFormFields.Set(values, key, e.Value?.ToString() ?? string.Empty)"
+                          class="@MaintenanceModal.FieldClass"></textarea>
+            }
+            else
+            {
+                <input type="@type" value="@CaseFormFields.Get(values, key)" @oninput="e => CaseFormFields.Set(values, key, e.Value?.ToString() ?? string.Empty)"
+                       class="@MaintenanceModal.FieldClass" />
+            }
+        </label>
+    };
+}

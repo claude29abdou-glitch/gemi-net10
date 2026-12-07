@@ -1,0 +1,252 @@
+@* Entrée groupée de matériel avec un bordereau C11 unique (ex-components/C11BatchModal.jsx). *@
+@using GEMI.Modules.Equipements.Core.Features.Entry
+@using GEMI.Modules.Equipements.Core.Features.Registry
+@using GEMI.SharedKernel.Catalog
+@inject IDispatcher Dispatcher
+
+<div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-2 backdrop-blur-sm sm:p-4" dir="@(L.IsAr ? "rtl" : "ltr")">
+    <form @onsubmit="SubmitBatch" class="flex max-h-[96vh] w-[96vw] max-w-[1600px] flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-100 shadow-2xl">
+        <header class="flex shrink-0 items-center justify-between gap-4 bg-slate-950 px-5 py-4 text-white sm:px-7">
+            <div class="flex items-center gap-3">
+                <span class="grid h-11 w-11 place-items-center rounded-xl bg-teal-500 text-slate-950"><Icon Name="PlusCircle" Class="h-6 w-6" /></span>
+                <div>
+                    <h2 class="text-lg font-black text-white sm:text-xl">@(isAr ? "إدخال جماعي للعتاد بسند C11 واحد" : "Entrée groupée de matériel (Bordereau C11 unique)")</h2>
+                    <p class="mt-1 text-sm font-semibold text-slate-300">@(isAr ? "أدخل بيانات السند مرة واحدة، ثم أضف أي عدد من أصناف العتاد والأجهزة." : "Saisissez les données du bordereau une seule fois, puis ajoutez les équipements et composants.")</p>
+                </div>
+            </div>
+            <button type="button" @onclick="OnClose" class="rounded-xl p-2 text-slate-300 hover:bg-slate-800 hover:text-white" aria-label="@(isAr ? "إغلاق" : "Fermer")"><Icon Name="X" Class="h-6 w-6" /></button>
+        </header>
+
+        <div class="flex-1 space-y-5 overflow-y-auto p-4 sm:p-6">
+            @if (ClonedSource is not null)
+            {
+                <div class="flex items-center gap-3 rounded-xl border-2 border-blue-300 bg-blue-50 p-3 text-sm font-bold text-blue-950">
+                    <Icon Name="CopyPlus" Class="h-5 w-5 shrink-0 text-blue-700" />
+                    @(isAr ? $"تم تحميل مواصفات {ClonedSource.InventoryNumber} كقالب للمجموعة الجديدة." : $"Spécifications de {ClonedSource.InventoryNumber} chargées comme modèle.")
+                </div>
+            }
+
+            <section class="rounded-2xl border-2 border-slate-300 bg-white p-4 sm:p-5">
+                <div class="mb-4 flex items-center gap-3 border-b-2 border-slate-200 pb-3">
+                    <span class="grid h-8 w-8 place-items-center rounded-full bg-slate-900 text-sm font-black text-white">1</span>
+                    <div><h3 class="text-base font-black text-slate-950">@(isAr ? "بيانات السند المشتركة" : "Données communes du bordereau")</h3><p class="text-sm font-medium text-slate-600">@(isAr ? "تطبق هذه البيانات على جميع الأجهزة المضافة أدناه." : "Ces informations s’appliquent à tous les équipements ci-dessous.")</p></div>
+                </div>
+                <div class="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+                    <label><span class="@LabelClass">@(isAr ? "رقم C11" : "N° C11")</span><input @bind="shared.DocumentNumber" placeholder="@(isAr ? "تلقائي عند تركه فارغًا" : "Automatique si laissé vide")" class="@FieldClass font-mono" /></label>
+                    <label><span class="@LabelClass">@(isAr ? "تاريخ C11 / الاستلام" : "Date C11 / Réception")</span><input type="date" required value="@shared.DocumentDate" @onchange="e => shared.DocumentDate = e.Value?.ToString() ?? string.Empty" class="@FieldClass" /></label>
+                    <label><span class="@LabelClass">@(isAr ? "سنة مخطط التجهيز" : "Année du plan d’équipement")</span><input @bind="shared.EquipmentPlanYear" class="@FieldClass font-mono" /></label>
+                    <label class="flex items-center gap-3 rounded-xl border-2 border-amber-300 bg-amber-50 px-4 py-3 text-sm font-black text-amber-950"><input type="checkbox" checked="@shared.IsOutOfPlan" @onchange="ToggleOutOfPlan" class="h-5 w-5 accent-amber-700" />@(isAr ? "خارج المخطط وبدون O.M" : "Hors plan et sans O.M")</label>
+                    @if (!shared.IsOutOfPlan)
+                    {
+                        <label><span class="@LabelClass">@(isAr ? "رقم أمر التحرك O.M" : "N° Ordre de mouvement O.M")</span><input value="@shared.MovementOrderNumber" @oninput="UpdateMovementOrderNumber" class="@FieldClass font-mono" /></label>
+                        <label><span class="@LabelClass">@(isAr ? "تاريخ أمر التحرك" : "Date de l’O.M")</span><input type="date" value="@shared.MovementOrderDate" @onchange="e => shared.MovementOrderDate = e.Value?.ToString() ?? string.Empty" class="@FieldClass" /></label>
+                    }
+                    <label><span class="@LabelClass">@(isAr ? "رقم سند الخروج" : "N° Bon de sortie")</span><input @bind="shared.ExitVoucherNumber" @bind:event="oninput" class="@FieldClass font-mono" /><small class="mt-1 block text-xs font-bold text-slate-600">@(isAr ? "يُنسخ من O.M تلقائيًا ويمكن تعديله يدويًا." : "Copié depuis l’O.M, modifiable manuellement.")</small></label>
+                    <label><span class="@LabelClass">@(isAr ? "تاريخ سند الخروج" : "Date du bon de sortie")</span><input type="date" value="@shared.ExitVoucherDate" @onchange="e => shared.ExitVoucherDate = e.Value?.ToString() ?? string.Empty" class="@FieldClass" /></label>
+                    <label>
+                        <span class="@LabelClass">@(isAr ? "الوحدة الممونة (جهة خارجية)" : "Structure fournisseuse (externe)")</span>
+                        <select required @bind="shared.AccountingUnitId" class="@FieldClass">@UnitOptions</select>
+                        <small class="mt-1 block text-xs font-bold text-slate-600">@(isAr ? "تُختار DCNSI افتراضيًا ويمكن تغييرها." : "DCNSI sélectionnée par défaut.")</small>
+                    </label>
+                    <label>
+                        <span class="@LabelClass">@(isAr ? "الوحدة المستفيدة (مؤسستنا)" : "Structure bénéficiaire")</span>
+                        <select required @bind="shared.CustodianUnitId" class="@FieldClass">@UnitOptions</select>
+                        <small class="mt-1 block text-xs font-bold text-slate-600">@(isAr ? "تُختار المؤسسة افتراضيًا ويمكن تغييرها." : "L’établissement est sélectionné par défaut.")</small>
+                    </label>
+                    <label class="md:col-span-2">
+                        <span class="@LabelClass">@(isAr ? "المخزن المستلم" : "Magasin récepteur")</span>
+                        <select required @bind="shared.LocationId" class="@FieldClass">
+                            <option value="">@(isAr ? "اختر المخزن" : "Sélectionner le magasin")</option>
+                            @foreach (var location in Locations)
+                            {
+                                <option value="@location.Id">@EquipmentCatalog.WarehouseDisplayName(location.Id, location.Code, location.Name, location.NameFr, location.NameAr, L.Language)</option>
+                            }
+                        </select>
+                    </label>
+                </div>
+            </section>
+
+            <section class="rounded-2xl border-2 border-teal-700 bg-white p-4 shadow-sm sm:p-5">
+                <div class="mb-4 flex items-center gap-3 border-b-2 border-teal-100 pb-3">
+                    <span class="grid h-8 w-8 place-items-center rounded-full bg-teal-700 text-sm font-black text-white">2</span>
+                    <div><h3 class="text-base font-black text-slate-950">@(isAr ? "إضافة مجموعة عتاد" : "Ajouter un groupe de matériel")</h3><p class="text-sm font-medium text-slate-600">@(isAr ? "أدخل المواصفات المشتركة وحدد الكمية؛ ستُنشأ أسطر مستقلة لكل جهاز." : "Saisissez les spécifications et la quantité ; des lignes individuelles seront générées.")</p></div>
+                </div>
+
+                <div class="mb-4 rounded-xl border-2 border-blue-200 bg-blue-50 p-3">
+                    <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+                        <label class="text-sm font-black text-blue-950">@(isAr ? "استعمال عتاد مسجل كقالب مواصفات" : "Utiliser un équipement existant comme modèle")</label>
+                        <label class="flex items-center gap-2 text-sm font-bold text-blue-950"><input type="checkbox" @bind="copyTemplateDocument" class="h-4 w-4 accent-blue-700" />@(isAr ? "نسخ بيانات السند أيضًا" : "Copier aussi les données du bordereau")</label>
+                    </div>
+                    @* La liste revient sur « Choisir un modèle » après chaque choix (event.target.value = ''). *@
+                    <select @key="templateSelectVersion" @onchange="SelectTemplate" class="@FieldClass">
+                        <option value="" selected>@(isAr ? "اختر قالبًا عند الحاجة…" : "Choisir un modèle si besoin…")</option>
+                        @foreach (var item in catalogItems)
+                        {
+                            <option value="@item.Id">@item.InventoryNumber — @item.Designation</option>
+                        }
+                    </select>
+                </div>
+
+                <div class="grid gap-4 md:grid-cols-2 xl:grid-cols-6">
+                    <label><span class="@LabelClass">@(isAr ? "الصنف *" : "Catégorie *")</span><select required value="@draft.CategoryId" @onchange="ChangeDraftCategory" class="@FieldClass"><CategoryOptions Categories="Categories" IsConsumable="false" /></select></label>
+                    <label>
+                        <span class="@LabelClass">@(isAr ? "تركيبة العتاد" : "Composition du lot")</span>
+                        <select value="@draft.CompositionProfile" @onchange="ChangeDraftProfile" class="@FieldClass">
+                            @foreach (var profile in EquipmentCatalog.CompositionProfiles)
+                            {
+                                <option value="@profile.Value">@EquipmentCatalog.ProfileLabel(profile.Value, L.Language)</option>
+                            }
+                        </select>
+                    </label>
+                    <label><span class="@LabelClass">@(isAr ? "العلامة التجارية" : "Marque")</span><input value="@draft.Brand" @oninput="e => UpdateDraftIdentity(brand: e.Value?.ToString() ?? string.Empty)" placeholder="HP / LG / Dell" class="@FieldClass" /></label>
+                    <label><span class="@LabelClass">@(isAr ? "النموذج / الطراز" : "Modèle / Série")</span><input value="@draft.Model" @oninput="e => UpdateDraftIdentity(model: e.Value?.ToString() ?? string.Empty)" class="@FieldClass" /></label>
+                    <label><span class="@LabelClass">@(isAr ? "الكمية *" : "Quantité *")</span><input type="number" min="1" max="200" required @bind="quantity" class="@FieldClass text-center text-lg" /></label>
+                    <div class="flex items-end"><button type="button" @onclick="AddGroup" class="flex w-full items-center justify-center gap-2 rounded-xl bg-teal-700 px-4 py-3 text-sm font-black text-white shadow hover:bg-teal-800"><Icon Name="Plus" Class="h-5 w-5" />@(isAr ? "إضافة المجموعة" : "Ajouter le groupe")</button></div>
+                    <label class="md:col-span-2 xl:col-span-6">
+                        <span class="@LabelClass flex items-center justify-between">@(isAr ? "تسمية العتاد *" : "Désignation *") <button type="button" @onclick="RecomposeDraftDesignation" class="inline-flex items-center gap-1 rounded-lg border border-teal-300 bg-teal-50 px-2.5 py-1 text-xs font-black text-teal-900"><Icon Name="Sparkles" Class="h-3.5 w-3.5" />@(isAr ? "تركيب تلقائي" : "Composition auto")</button></span>
+                        <input required value="@draft.Designation" @oninput="e => { manualDesignation = true; draft.Designation = e.Value?.ToString() ?? string.Empty; }" class="@FieldClass" />
+                    </label>
+                </div>
+                <p class="mt-3 rounded-xl border border-teal-200 bg-teal-50 p-3 text-xs font-bold text-teal-950">
+                    @(isAr ? "الحاسوب المكتبي الكامل يُنشأ افتراضيًا بوحدة مركزية وشاشة ولوحة مفاتيح وفأرة وقرص تخزين، ولكل مكوّن صنفه الخاص المسجل. ويمكن تعديل هذه المكوّنات وأصنافها بعد إضافة المجموعة." : "Un PC de bureau complet comprend par défaut unité centrale, écran, clavier, souris et stockage avec leurs catégories respectives. Vous pouvez modifier ces composants et leurs catégories après l’ajout.")
+                </p>
+                @if (DraftMetadataFields.Count > 0)
+                {
+                    <div class="mt-4 rounded-xl border-2 border-cyan-200 bg-cyan-50 p-4 [&_label]:text-sm [&_input]:text-sm [&_select]:text-sm">
+                        <MetadataFields @key="draftVersion" Fields="DraftMetadataFields" Value="draft.Metadata" />
+                    </div>
+                }
+            </section>
+
+            <section class="space-y-4">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                    <div class="flex items-center gap-3"><span class="grid h-8 w-8 place-items-center rounded-full bg-slate-900 text-sm font-black text-white">3</span><div><h3 class="text-base font-black text-slate-950">@(isAr ? "الأجهزة الجاهزة للحفظ" : "Équipements prêts à enregistrer")</h3><p class="text-sm font-medium text-slate-600">@(isAr ? "رقم الجرد آلي وقابل للتعديل، ولكل جهاز رقم تسلسلي مستقل." : "N° d’inventaire automatique et modifiable, S/N individuel par équipement.")</p></div></div>
+                    <span class="rounded-full bg-slate-900 px-4 py-2 text-sm font-black text-white">@TotalItems @(isAr ? "جهاز" : "équipement(s)")</span>
+                </div>
+
+                @if (groups.Count == 0)
+                {
+                    <div class="rounded-2xl border-2 border-dashed border-slate-400 bg-white p-10 text-center text-base font-bold text-slate-600">@(isAr ? "لم تُضف أي مجموعة بعد." : "Aucun groupe ajouté pour le moment.")</div>
+                }
+                @for (var gi = 0; gi < groups.Count; gi++)
+                {
+                    var group = groups[gi];
+                    var groupIndex = gi;
+                    var category = Categories.FirstOrDefault(c => c.Id == group.CategoryId);
+                    <article @key="group.Id" class="overflow-hidden rounded-2xl border-2 border-slate-300 bg-white shadow-sm">
+                        <header class="flex flex-wrap items-center justify-between gap-3 bg-slate-900 px-4 py-3 text-white">
+                            <div><h4 class="text-base font-black">@(isAr ? $"المجموعة {groupIndex + 1}: {group.Designation}" : $"Groupe {groupIndex + 1} : {group.Designation}")</h4><p class="mt-0.5 text-sm font-semibold text-slate-300">@EquipmentCatalog.CategoryDisplayName(category, L.Language) · @group.Brand @group.Model · @group.Units.Count @(isAr ? "جهاز" : "équipement(s)")</p></div>
+                            <button type="button" @onclick="() => groups.Remove(group)" class="inline-flex items-center gap-2 rounded-lg bg-rose-600 px-3 py-2 text-sm font-black text-white hover:bg-rose-700"><Icon Name="Trash2" Class="h-4 w-4" />@(isAr ? "حذف المجموعة" : "Supprimer le groupe")</button>
+                        </header>
+                        <div class="border-b-2 border-slate-200 bg-slate-50 p-4">
+                            <label class="@LabelClass">@(isAr ? "لصق جماعي للأرقام التسلسلية الرئيسية (سطر لكل جهاز)" : "Collage groupé des N° de série principaux (1 ligne par appareil)")</label>
+                            <div class="flex flex-col gap-2 sm:flex-row"><textarea @bind="group.SerialPaste" rows="2" placeholder="@("SN-001\nSN-002\nSN-003")" class="@FieldClass min-h-20 flex-1 font-mono"></textarea><button type="button" @onclick="() => ApplySerialPaste(group)" class="rounded-xl bg-blue-700 px-5 py-2 text-sm font-black text-white hover:bg-blue-800">@(isAr ? "توزيع على الأسطر" : "Distribuer sur les lignes")</button></div>
+                        </div>
+                        <div class="border-b-2 border-teal-200 bg-teal-50/70 p-4">
+                            <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
+                                <div><h5 class="text-sm font-black text-slate-950">@(isAr ? "تركيبة كل جهاز في هذه المجموعة" : "Composants de chaque appareil dans ce groupe")</h5><p class="mt-1 text-xs font-bold text-slate-600">@(isAr ? "العلامة والنموذج والصنف مشتركان، أما الرقم التسلسلي فيُدخل لكل جهاز أدناه أو يُلصق جماعيًا." : "Marque, modèle et catégorie propre partagés ; les numéros de série sont saisis par appareil ou collés.")</p></div>
+                                <button type="button" @onclick="() => AddGroupComponent(group)" class="inline-flex items-center gap-2 rounded-xl bg-teal-700 px-3 py-2 text-xs font-black text-white hover:bg-teal-800"><Icon Name="Plus" Class="h-4 w-4" />@(isAr ? "إضافة مكوّن" : "Ajouter un composant")</button>
+                            </div>
+                            @if (group.ComponentTemplates.Count == 0)
+                            {
+                                <div class="rounded-xl border-2 border-dashed border-teal-300 bg-white p-4 text-center text-xs font-bold text-slate-600">@(isAr ? "جهاز مستقل: لا توجد مكوّنات فرعية، ويمكن إضافة أي مكوّن عند الحاجة." : "Matériel unitaire : aucun sous-composant. Vous pouvez en ajouter si nécessaire.")</div>
+                            }
+                            else
+                            {
+                                <div class="space-y-3">
+                                    @foreach (var component in group.ComponentTemplates)
+                                    {
+                                        var template = component;
+                                        <article @key="template.Id" class="rounded-xl border-2 border-teal-200 bg-white p-3">
+                                            <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-[1fr_1.2fr_1.2fr_1fr_1fr_auto]">
+                                                <label>
+                                                    <span class="@LabelClass">@(isAr ? "نوع المكوّن" : "Type de composant")</span>
+                                                    <select value="@template.ComponentType" @onchange="e => ChangeComponentType(template, e.Value?.ToString())" class="@FieldClass">
+                                                        @foreach (var type in EquipmentCatalog.ComponentTypes)
+                                                        {
+                                                            <option value="@type.Value">@EquipmentCatalog.ComponentTypeLabel(type.Value, L.Language)</option>
+                                                        }
+                                                    </select>
+                                                </label>
+                                                <label>
+                                                    <span class="@LabelClass">@(isAr ? "الصنف الخاص" : "Catégorie propre")</span>
+                                                    <select value="@(string.IsNullOrEmpty(template.CategoryId) ? EquipmentCatalog.DefaultCategoryForComponentType(template.ComponentType, Categories)?.Id ?? "" : template.CategoryId)" @onchange="e => template.CategoryId = e.Value?.ToString() ?? string.Empty" class="@FieldClass font-bold text-teal-900 bg-teal-50/40">
+                                                        <option value="">@(isAr ? "اختر الصنف…" : "Sélectionner la catégorie…")</option>
+                                                        <CategoryOptions Categories="Categories" IsConsumable="false" />
+                                                    </select>
+                                                </label>
+                                                <label><span class="@LabelClass">@(isAr ? "التسمية" : "Désignation")</span><input required @bind="template.Designation" @bind:event="oninput" class="@FieldClass" /></label>
+                                                <label><span class="@LabelClass">@(isAr ? "العلامة" : "Marque")</span><input @bind="template.Brand" class="@FieldClass" /></label>
+                                                <label><span class="@LabelClass">@(isAr ? "النموذج" : "Modèle")</span><input @bind="template.Model" class="@FieldClass" /></label>
+                                                <button type="button" @onclick="() => RemoveGroupComponent(group, template)" class="self-end rounded-xl border-2 border-rose-300 bg-rose-50 p-2.5 text-rose-800 hover:bg-rose-100 cursor-pointer" aria-label="@(isAr ? "حذف المكوّن" : "Supprimer le composant")"><Icon Name="Trash2" Class="h-5 w-5" /></button>
+                                            </div>
+                                            <div class="mt-3 flex flex-col gap-2 sm:flex-row"><textarea @bind="template.SerialPaste" rows="2" placeholder="@(isAr ? $"ألصق أرقام {template.Designation} هنا، سطر لكل جهاز" : $"Collez les numéros de série de {template.Designation} ici (1 ligne / équipement)")" class="@FieldClass min-h-16 flex-1 font-mono"></textarea><button type="button" @onclick="() => ApplyComponentSerialPaste(group, template)" class="rounded-xl bg-slate-800 px-4 py-2 text-xs font-black text-white hover:bg-slate-900">@(isAr ? "توزيع أرقام المكوّن" : "Distribuer les S/N")</button></div>
+                                        </article>
+                                    }
+                                </div>
+                            }
+                        </div>
+                        <div class="divide-y-2 divide-slate-100">
+                            @for (var ui = 0; ui < group.Units.Count; ui++)
+                            {
+                                var unit = group.Units[ui];
+                                var unitIndex = ui;
+                                <article @key="unit.Id" class="p-3">
+                                    <div class="grid items-end gap-3 sm:grid-cols-[3rem_minmax(12rem,1fr)_minmax(12rem,1fr)_auto]">
+                                        <span class="grid h-10 w-10 place-items-center rounded-full bg-slate-200 text-sm font-black text-slate-900">@(unitIndex + 1)</span>
+                                        <label><span class="@LabelClass">@(isAr ? "رقم الجرد (آلي وقابل للتعديل)" : "N° Inventaire (auto/modifiable)")</span><input required value="@unit.InventoryNumber" @oninput="e => unit.InventoryNumber = (e.Value?.ToString() ?? string.Empty).ToUpperInvariant()" class="@FieldClass font-mono" dir="ltr" /></label>
+                                        <label><span class="@LabelClass">@(isAr ? "الرقم التسلسلي الرئيسي (اختياري)" : "N° de série principal (optionnel)")</span><input @bind="unit.SerialNumber" placeholder="@(isAr ? "للجهاز المستقل أو All-in-One" : "Pour unité centrale ou All-in-One")" class="@FieldClass font-mono" dir="ltr" /></label>
+                                        <button type="button" @onclick="() => group.Units.Remove(unit)" class="mb-0.5 rounded-xl border-2 border-rose-300 bg-rose-50 p-2.5 text-rose-800 hover:bg-rose-100" aria-label="@(isAr ? "حذف الجهاز" : "Supprimer l’équipement")"><Icon Name="Trash2" Class="h-5 w-5" /></button>
+                                    </div>
+                                    @if (group.ComponentTemplates.Count > 0)
+                                    {
+                                        <div class="mt-3 grid gap-3 rounded-xl border-2 border-slate-200 bg-slate-50 p-3 md:grid-cols-2 xl:grid-cols-3">
+                                            @foreach (var component in group.ComponentTemplates)
+                                            {
+                                                var templateId = component.Id;
+                                                <label @key="templateId"><span class="@LabelClass">S/N — @component.Designation</span><input value="@unit.ComponentSerials.GetValueOrDefault(templateId, "")" @onchange="e => unit.ComponentSerials[templateId] = e.Value?.ToString() ?? string.Empty" class="@FieldClass font-mono" dir="ltr" /></label>
+                                            }
+                                        </div>
+                                    }
+                                </article>
+                            }
+                        </div>
+                    </article>
+                }
+            </section>
+
+            @if (!string.IsNullOrEmpty(error))
+            {
+                <div class="rounded-xl border-2 border-rose-400 bg-rose-50 p-4 text-sm font-black text-rose-900">@error</div>
+            }
+        </div>
+
+        <footer class="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t-2 border-slate-300 bg-white px-5 py-4 sm:px-7">
+            <div class="text-sm font-black text-slate-900">
+                @if (isAr)
+                {
+                    <text>سيتم إنشاء سند C11 واحد يضم <span class="text-teal-800">@TotalItems جهازًا</span> في @groups.Count مجموعة.</text>
+                }
+                else
+                {
+                    <text>Un bordereau C11 unique sera généré avec <span class="text-teal-800">@TotalItems équipement(s)</span> dans @groups.Count groupe(s).</text>
+                }
+            </div>
+            <div class="flex gap-2">
+                <button type="button" @onclick="OnClose" class="rounded-xl border-2 border-slate-300 bg-white px-5 py-2.5 text-sm font-black text-slate-800 hover:bg-slate-100">@(isAr ? "إلغاء" : "Annuler")</button>
+                <button type="submit" disabled="@(Submitting || TotalItems == 0)" class="rounded-xl bg-teal-700 px-6 py-2.5 text-sm font-black text-white shadow-lg hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50">
+                    @(Submitting ? (isAr ? "جاري حفظ الدفعة…" : "Enregistrement…") : (isAr ? $"حفظ السند و{TotalItems} جهازًا" : $"Enregistrer ({TotalItems} équipement(s))"))
+                </button>
+            </div>
+        </footer>
+    </form>
+</div>
+
+@code {
+    private RenderFragment UnitOptions => @<text>
+        @foreach (var unit in Units)
+        {
+            <option value="@unit.Id">@(string.IsNullOrEmpty(unit.Code) ? "" : $"{unit.Code} — ")@(!isAr && !string.IsNullOrEmpty(unit.NameFr) ? unit.NameFr : unit.Name)</option>
+        }
+    </text>;
+}

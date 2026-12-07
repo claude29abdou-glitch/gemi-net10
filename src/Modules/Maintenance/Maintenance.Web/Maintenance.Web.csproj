@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+  <PropertyGroup>
+    <RootNamespace>GEMI.Modules.Maintenance.Web</RootNamespace>
+    <AssemblyName>GEMI.Modules.Maintenance.Web</AssemblyName>
+    <AddRazorSupportForMvc>true</AddRazorSupportForMvc>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\Shared\GEMI.SharedUI\GEMI.SharedUI.csproj" />
+    <ProjectReference Include="..\Maintenance.Core\Maintenance.Core.csproj" />
+    <ProjectReference Include="..\Maintenance.Contracts\Maintenance.Contracts.csproj" />
+    <ProjectReference Include="..\..\Identite\Identite.Contracts\Identite.Contracts.csproj" />
+    <ProjectReference Include="..\..\Organisation\Organisation.Contracts\Organisation.Contracts.csproj" />
+    <ProjectReference Include="..\..\Equipements\Equipements.Contracts\Equipements.Contracts.csproj" />
+    <ProjectReference Include="..\..\Documents\Documents.Contracts\Documents.Contracts.csproj" />
+    <!-- Fenêtre d'impression des C7 / C12 (OfficialDocumentModal) -->
+    <ProjectReference Include="..\..\Documents\Documents.Web\Documents.Web.csproj" />
+  </ItemGroup>
+</Project>

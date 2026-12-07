@@ -1,0 +1,3 @@
+@using GEMI.Modules.Maintenance.Web.Components
+@{ ViewData["Title"] = L.Tr("Maintenance", "الصيانة والتصليح"); }
+<component type="typeof(MaintenancePage)" render-mode="ServerPrerendered" param-EquipmentId="@((string?)ViewBag.EquipmentId)" />

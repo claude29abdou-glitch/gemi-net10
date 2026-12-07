@@ -1,0 +1,252 @@
+@* Étape 1 : ordre de mouvement (MovementOrderModal de acquisition-parts.jsx). *@
+@using GEMI.Modules.Acquisitions.Core.Features.Orders
+@using GEMI.Modules.Organisation.Contracts
+@using GEMI.Modules.Organisation.Contracts.Dtos
+@using GEMI.SharedKernel.Import
+@using Microsoft.AspNetCore.Components.Forms
+
+<AcqModal Wide="true" OnClose="OnClose"
+          Title="@(Order is not null ? L.Tr("Modifier l’ordre de mouvement", "تعديل أمر التحرك") : L.Tr("Nouvel ordre de mouvement (O.M)", "أمر تحرك جديد (O.M)"))"
+          Subtitle="@L.Tr("Étape 1 : saisie quantitative de l’O.M reçu de l’unité pourvoyeuse", "المرحلة 1: الإدخال العددي لأمر التحرك المستلم من المصلحة الممونة")">
+    <Footer>
+        <button type="button" @onclick="OnClose" class="rounded-xl border border-slate-300 px-4 py-2 text-sm font-bold">@L.Tr("Annuler", "إلغاء")</button>
+        <button type="button" disabled="@Saving" @onclick="Submit" class="inline-flex items-center gap-2 rounded-xl bg-teal-700 px-5 py-2 text-sm font-black text-white disabled:opacity-50">
+            <Icon Name="Save" Class="h-4 w-4" />@(Saving ? L.Tr("Enregistrement...", "جاري الحفظ...") : L.Tr("Enregistrer l’O.M", "حفظ أمر التحرك"))
+        </button>
+    </Footer>
+    <ChildContent>
+        <div class="mb-4 p-3 bg-teal-50 border border-teal-200/80 rounded-xl flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+                <Icon Name="Upload" Class="h-4 w-4 text-teal-700" />
+                <span class="text-xs font-bold text-teal-900">@L.Tr("Remplir automatiquement depuis un fichier Excel ou Word", "الملء التلقائي من ملف Word أو Excel")</span>
+            </div>
+            <div class="flex items-center gap-2">
+                <a href="@AcqImport.TemplateUrl("acquisition_om", "xlsx", L.IsAr)" download class="flex items-center gap-1 px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold rounded-lg transition shadow-2xs">
+                    <Icon Name="FileSpreadsheet" Class="h-3.5 w-3.5" /><span>@L.Tr("Modèle Excel", "نموذج Excel")</span>
+                </a>
+                <a href="@AcqImport.TemplateUrl("acquisition_om", "docx", L.IsAr)" download class="flex items-center gap-1 px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold rounded-lg transition shadow-2xs">
+                    <Icon Name="FileText" Class="h-3.5 w-3.5" /><span>@L.Tr("Modèle Word", "نموذج Word")</span>
+                </a>
+                <label class="flex items-center gap-1 px-3 py-1 bg-slate-800 hover:bg-slate-700 text-white text-[11px] font-bold rounded-lg cursor-pointer transition shadow-2xs">
+                    <Icon Name="Upload" Class="h-3.5 w-3.5" /><span>@L.Tr("Choisir fichier...", "اختيار ملف...")</span>
+                    <InputFile accept=".xlsx, .xls, .docx, .doc" class="hidden" OnChange="ImportFileAsync" />
+                </label>
+            </div>
+        </div>
+        @if (!string.IsNullOrEmpty(importError))
+        {
+            <div class="mb-3 p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold">@importError</div>
+        }
+        <div class="grid gap-4 sm:grid-cols-4">
+            <label><span class="@AcqUi.LabelClass">@L.Tr("N° O.M", "رقم أمر التحرك") *</span><input dir="ltr" @bind="form.ReferenceNumber" placeholder="134/2026" class="@AcqUi.FieldClass font-mono" /></label>
+            <label><span class="@AcqUi.LabelClass">@L.Tr("Date O.M", "تاريخ أمر التحرك")</span><input type="date" value="@form.ReferenceDate" @onchange="e => form.ReferenceDate = e.Value?.ToString() ?? string.Empty" class="@AcqUi.FieldClass" /></label>
+            <label><span class="@AcqUi.LabelClass">@L.Tr("Plan d’équipement", "مخطط التجهيز")</span><input dir="ltr" @bind="form.PlanYear" placeholder="2025" class="@AcqUi.FieldClass font-mono" /></label>
+            <label class="flex items-end gap-2 pb-2 text-sm font-bold text-slate-700"><input type="checkbox" @bind="form.IsOutOfPlan" class="h-4 w-4" />@L.Tr("Hors plan", "خارج المخطط")</label>
+            <label class="sm:col-span-2">
+                <span class="@AcqUi.LabelClass">@L.Tr("Unité pourvoyeuse", "المصلحة الممونة") *</span>
+                <select @bind="form.SupplierUnitId" class="@AcqUi.FieldClass">
+                    <option value="">—</option>
+                    @foreach (var unit in MovementUnits)
+                    {
+                        <option value="@unit.Id">@unit.Code — @UnitName(unit)</option>
+                    }
+                </select>
+            </label>
+            <label class="sm:col-span-2">
+                <span class="@AcqUi.LabelClass">@L.Tr("Unité destinataire", "المصلحة المستلمة") *</span>
+                <select @bind="form.ReceivingUnitId" class="@AcqUi.FieldClass">
+                    <option value="">—</option>
+                    @foreach (var unit in MovementUnits)
+                    {
+                        <option value="@unit.Id">@unit.Code — @UnitName(unit)</option>
+                    }
+                </select>
+            </label>
+            <p class="sm:col-span-4 text-xs text-slate-600">
+                @L.Tr("Seules ESG et les structures externes principales figurent ici. ", "تظهر هنا ESG والهياكل الخارجية الرئيسية فقط. ")
+                <a href="/settings?tab=structures" class="font-bold text-teal-700 underline">@L.Tr("Ajouter une structure externe", "إضافة هيكل خارجي")</a>
+            </p>
+            <label class="sm:col-span-4"><span class="@AcqUi.LabelClass">@L.Tr("Observations", "ملاحظات")</span><input @bind="form.Notes" class="@AcqUi.FieldClass" /></label>
+        </div>
+
+        <div class="mt-6 flex flex-wrap gap-2 rounded-xl border border-slate-200 bg-slate-50 p-2 text-xs font-bold">
+            <button type="button" @onclick="() => existingMode = true" class="rounded-lg px-3 py-2 @(existingMode ? "bg-teal-700 text-white" : "bg-white text-slate-700")">@L.Tr("Matériel déjà enregistré", "عتاد مسجل مسبقًا")</button>
+            <button type="button" @onclick="() => existingMode = false" class="rounded-lg px-3 py-2 @(!existingMode ? "bg-teal-700 text-white" : "bg-white text-slate-700")">@L.Tr("Nouvelle acquisition quantitative", "اقتناء جديد بالقائمة العددية")</button>
+        </div>
+        @if (existingMode)
+        {
+            var visible = VisibleEquipment;
+            <div class="mt-4 space-y-3">
+                <p class="text-xs font-bold text-slate-600">@L.Tr("Sélection vide au départ. Choisissez seulement les équipements de cet O.M ; les autres restent disponibles pour d’autres O.M.", "القائمة فارغة في البداية. أضف فقط عتاد أمر التحرك هذا، ويبقى الباقي متاحًا لأوامر أخرى.")</p>
+                <input type="search" @bind="equipmentSearch" @bind:event="oninput" placeholder="@L.Tr("Rechercher par inventaire, désignation ou série", "ابحث برقم الجرد أو التسمية أو التسلسل")" class="@AcqUi.FieldClass" />
+                <button type="button" @onclick="() => { foreach (var item in visible) selectedIds.Add(item.Id); }"
+                        class="rounded-lg border border-teal-300 px-3 py-1.5 text-xs font-bold text-teal-800">@L.Tr("Ajouter les résultats affichés", "إضافة النتائج الظاهرة")</button>
+                <div class="max-h-72 overflow-auto rounded-xl border border-slate-200">
+                    @foreach (var item in visible)
+                    {
+                        var equipmentId = item.Id;
+                        <label class="flex cursor-pointer items-center gap-3 border-b border-slate-100 px-3 py-2 text-xs hover:bg-teal-50">
+                            <input type="checkbox" checked="@selectedIds.Contains(equipmentId)" @onchange="e => Toggle(equipmentId, e.Value is true)" />
+                            <span class="font-mono font-bold">@item.InventoryNumber</span><span>@item.Designation</span>
+                        </label>
+                    }
+                </div>
+                <div class="text-xs font-black text-teal-800">@L.Tr("Sélection", "المحدد"): @selectedIds.Count</div>
+            </div>
+        }
+        else
+        {
+            <div class="mt-6">
+                <div class="mb-2 flex items-center justify-between">
+                    <h3 class="font-black text-slate-800">@L.Tr("Matériel attendu (quantitatif)", "العتاد المرتقب استلامه (عددي)")</h3>
+                    <button type="button" @onclick="() => lines.Add(new LineRow())" class="inline-flex items-center gap-1.5 rounded-lg border border-teal-300 px-3 py-1.5 text-xs font-black text-teal-800 hover:bg-teal-50">
+                        <Icon Name="Plus" Class="h-4 w-4" />@L.Tr("Ajouter une ligne", "إضافة سطر")
+                    </button>
+                </div>
+                <table class="w-full text-sm">
+                    <thead><tr class="border-b text-xs text-slate-500"><th class="w-12 py-1.5 text-start">N°</th><th class="py-1.5 text-start">@L.Tr("Désignation", "التسمية")</th><th class="w-32 py-1.5 text-center">@L.Tr("Quantité", "العدد")</th><th class="w-10"></th></tr></thead>
+                    <tbody>
+                        @for (var index = 0; index < lines.Count; index++)
+                        {
+                            var line = lines[index];
+                            <tr @key="line.Key">
+                                <td class="py-1 font-mono text-xs">@AcqUi.Pad2(index + 1)</td>
+                                <td class="py-1 pe-2"><input @bind="line.Designation" placeholder="Laptop HP Firefly" class="@AcqUi.FieldClass" /></td>
+                                <td class="py-1"><input type="number" min="1" @bind="line.Quantity" class="@AcqUi.FieldClass text-center font-mono" /></td>
+                                <td class="py-1 ps-2">
+                                    @if (lines.Count > 1)
+                                    {
+                                        <button type="button" @onclick="() => lines.Remove(line)" class="rounded-lg p-1.5 text-rose-600 hover:bg-rose-50"><Icon Name="Trash2" Class="h-4 w-4" /></button>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </ChildContent>
+</AcqModal>
+
+@code {
+    [Parameter] public AcquisitionOrderRow? Order { get; set; }
+    [Parameter] public IReadOnlyList<UnitDto> Units { get; set; } = [];
+    [Parameter] public IReadOnlyList<AvailableEquipmentRow> AvailableEquipment { get; set; } = [];
+    [Parameter] public bool Saving { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback<MovementOrderForm> OnSubmit { get; set; }
+
+    private sealed class LineRow
+    {
+        public string Key { get; } = AcqUi.NewKey();
+        public string? Id { get; set; }
+        public string Designation { get; set; } = "";
+        public decimal Quantity { get; set; } = 1;
+    }
+
+    private sealed record Selectable(string Id, string InventoryNumber, string? Designation, string? Brand, string? Model, string? SerialNumber);
+
+    private MovementOrderForm form = new();
+    private List<LineRow> lines = [];
+    private bool existingMode;
+    private readonly HashSet<string> selectedIds = [];
+    private string equipmentSearch = "";
+    private string importError = "";
+    private bool initialized;
+
+    private IEnumerable<UnitDto> MovementUnits => Units.Where(u => u.IsActive && string.IsNullOrEmpty(u.ParentId));
+
+    private string UnitName(UnitDto unit) => L.IsAr ? First(unit.NameAr, unit.Name) : First(unit.NameFr, unit.Name);
+
+    private static string First(params string?[] values) => values.FirstOrDefault(v => !string.IsNullOrEmpty(v)) ?? "";
+
+    protected override void OnParametersSet()
+    {
+        if (initialized) return;
+        initialized = true;
+        form = new MovementOrderForm
+        {
+            Id = Order?.Id,
+            ReferenceNumber = Order?.ReferenceNumber ?? "",
+            ReferenceDate = AcqUi.DateInput(Order?.ReferenceDate) is { Length: > 0 } date ? date : AcqUi.Today(),
+            PlanYear = string.IsNullOrEmpty(Order?.PlanYear) ? DateTime.Today.Year.ToString() : Order.PlanYear,
+            IsOutOfPlan = Order?.IsOutOfPlan ?? false,
+            SupplierUnitId = Order?.SupplierUnitId ?? "",
+            ReceivingUnitId = Order?.ReceivingUnitId ?? "",
+            Notes = Order?.Notes ?? "",
+        };
+        lines = (Order?.Lines ?? new List<AcquisitionLineRow>())
+            .Select(l => new LineRow { Id = l.Id, Designation = l.Designation, Quantity = Math.Max(l.Quantity, l.QuantityReceived) })
+            .ToList();
+        existingMode = Order is null || Order.LinkedEquipment.Count > 0;
+        foreach (var item in Order?.LinkedEquipment ?? new List<LinkedEquipmentRow>()) selectedIds.Add(item.Id);
+    }
+
+    private List<Selectable> VisibleEquipment
+    {
+        get
+        {
+            var all = (Order?.LinkedEquipment ?? new List<LinkedEquipmentRow>())
+                .Select(e => new Selectable(e.Id, e.InventoryNumber, e.Designation, e.Brand, e.Model, e.SerialNumber))
+                .Concat(AvailableEquipment.Select(e => new Selectable(e.Id, e.InventoryNumber, e.Designation, e.Brand, e.Model, e.SerialNumber)))
+                .DistinctBy(e => e.Id);
+            var search = equipmentSearch.Trim().ToLowerInvariant();
+            return all.Where(item => search.Length == 0
+                    || new[] { item.InventoryNumber, item.Designation, item.Brand, item.Model, item.SerialNumber }
+                        .Any(v => (v ?? "").ToLowerInvariant().Contains(search)))
+                .Take(150)
+                .ToList();
+        }
+    }
+
+    private void Toggle(string id, bool selected)
+    {
+        if (selected) selectedIds.Add(id);
+        else selectedIds.Remove(id);
+    }
+
+    private async Task ImportFileAsync(InputFileChangeEventArgs e)
+    {
+        importError = "";
+        try
+        {
+            var rows = await AcqImport.ReadRowsAsync(e.File);
+            if (rows.Count == 0) throw new InvalidOperationException(L.Tr("Fichier vide ou sans données", "الملف فارغ أو لا يحتوي على بيانات"));
+            var first = rows[0];
+            var units = MovementUnits.Select(AcqImport.UnitMatch.From).ToList();
+            var supplier = ImportFiles.Match(AcqImport.F(first, "supplier_unit"), units);
+            var recipient = ImportFiles.Match(AcqImport.F(first, "recipient_unit"), units);
+            var parsed = rows.Select(r => new LineRow
+            {
+                Designation = AcqImport.F(r, "designation") is { Length: > 0 } d ? d : AcqImport.F(r, "article"),
+                Quantity = Math.Max(1, Math.Floor(ImportValues.Number(AcqImport.F(r, "quantity")) is var q && q > 0 ? q : 1)),
+            }).Where(l => l.Designation.Trim().Length > 0).ToList();
+
+            form.ReferenceNumber = Or(AcqImport.F(first, "om_number"), form.ReferenceNumber);
+            form.ReferenceDate = Or(AcqImport.F(first, "om_date"), form.ReferenceDate);
+            form.PlanYear = Or(AcqImport.F(first, "plan_year"), form.PlanYear);
+            form.IsOutOfPlan = ImportValues.Flag(AcqImport.F(first, "is_out_of_plan"));
+            form.SupplierUnitId = supplier?.Id ?? form.SupplierUnitId;
+            form.ReceivingUnitId = recipient?.Id ?? form.ReceivingUnitId;
+            form.Notes = Or(AcqImport.F(first, "notes"), form.Notes);
+            if (parsed.Count > 0) lines = parsed;
+        }
+        catch (Exception ex)
+        {
+            importError = string.IsNullOrEmpty(ex.Message) ? L.Tr("Erreur de lecture du fichier", "خطأ في قراءة الملف") : ex.Message;
+        }
+    }
+
+    private static string Or(string value, string fallback) => value.Trim().Length > 0 ? value.Trim() : fallback;
+
+    private Task Submit()
+    {
+        form.ExistingEquipmentMode = existingMode;
+        // Quantitatif sur un O.M déjà lié à du matériel : la liste du matériel n'est pas envoyée (inchangée).
+        form.ExistingEquipmentIds = existingMode ? selectedIds.ToList()
+            : (Order?.LinkedEquipment.Count > 0 ? null : new List<string>());
+        form.Lines = existingMode ? new List<ExpectedLineForm>()
+            : lines.Select(l => new ExpectedLineForm { Id = l.Id, Designation = l.Designation, Quantity = l.Quantity }).ToList();
+        return OnSubmit.InvokeAsync(form);
+    }
+}

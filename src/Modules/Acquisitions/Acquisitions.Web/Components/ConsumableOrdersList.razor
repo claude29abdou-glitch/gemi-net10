@@ -1,0 +1,141 @@
+@* Liste des bons de commande de consommables (ConsumableOrders de acquisition-parts.jsx). *@
+@using GEMI.Modules.Acquisitions.Core.Features.Orders
+@using GEMI.SharedKernel.Catalog
+@using System.Text.Json.Nodes
+
+@if (!Loading && Orders.Count == 0)
+{
+    <div class="rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center">
+        <Icon Name="ShoppingCart" Class="mx-auto h-10 w-10 text-slate-300" />
+        <p class="mt-3 font-bold text-slate-600">@L.Tr("Aucun bon de commande enregistré.", "لا يوجد أي سند طلب مسجل.")</p>
+    </div>
+}
+else
+{
+    <div class="space-y-4">
+        @foreach (var order in Orders)
+        {
+            var row = order;
+            var gross = row.Lines.Sum(l => l.Quantity * l.UnitPrice);
+            var ht = gross * (1 - row.DiscountRate / 100);
+            var ttc = ht * (1 + row.VatRate / 100);
+            var attCount = row.Attachments.Count;
+            var received = AcqUi.Status("Received");
+            <article class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <h3 class="text-lg font-black text-slate-900">@L.Tr("Bon de commande N°", "سند الطلب رقم") <span dir="ltr" class="font-mono">@row.ReferenceNumber</span></h3>
+                        <span class="inline-flex rounded-full border px-2.5 py-0.5 text-[11px] font-black @received.Class">@L.Tr(received.Fr, received.Ar)</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <button type="button" @onclick="() => OnAttachments.InvokeAsync(row)"
+                                class="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 transition shadow-2xs"
+                                title="@L.Tr("Gérer et importer les documents scannés (bon de commande, facture...)", "إدارة واستيراد الوثائق الممسوحة (سند الطلب، الفاتورة...)")">
+                            <Icon Name="Paperclip" Class="h-4 w-4 text-cyan-600" />
+                            <span>@L.Tr("Scans & Factures", "الوثائق والفواتير")</span>
+                            <span class="ms-1 rounded-full px-1.5 py-0.5 text-[10px] font-black @(attCount > 0 ? "bg-cyan-100 text-cyan-800" : "bg-slate-100 text-slate-500")">@attCount</span>
+                        </button>
+                        @if (CanWrite)
+                        {
+                            <button type="button" @onclick="() => OnEdit.InvokeAsync(row)"
+                                    class="inline-flex items-center gap-1.5 rounded-xl border border-cyan-200 bg-cyan-50/80 px-3 py-1.5 text-xs font-bold text-cyan-800 hover:bg-cyan-100 transition"
+                                    title="@L.Tr("Modifier les informations du bon de commande", "تعديل بيانات سند الطلب")">
+                                <Icon Name="Pencil" Class="h-3.5 w-3.5 text-cyan-600" /><span>@L.Tr("Modifier", "تعديل")</span>
+                            </button>
+                        }
+                    </div>
+                </div>
+                <p class="mt-1 text-xs font-semibold text-slate-500">
+                    <span dir="ltr">@DateFormat.Date(row.ReferenceDate)</span>
+                    @if (!string.IsNullOrEmpty(row.SupplierName))
+                    {
+                        <text> · @L.Tr("Fournisseur", "المورد"): @row.SupplierName</text>
+                    }
+                    @if (!string.IsNullOrEmpty(row.InvoiceNumber))
+                    {
+                        <text> · @L.Tr("Facture", "الفاتورة"): </text><span dir="ltr">@row.InvoiceNumber</span>
+                    }
+                </p>
+                <div class="mt-3 overflow-x-auto">
+                    <table class="w-full text-sm">
+                        <thead>
+                            <tr class="border-b text-xs text-slate-500">
+                                <th class="px-2 py-1.5 text-start">N°</th>
+                                <th class="px-2 py-1.5 text-start">@L.Tr("Article & Catégorie", "المادة والصنف")</th>
+                                <th class="px-2 py-1.5 text-start">@L.Tr("Marque & Spécifications", "العلامة والمواصفات")</th>
+                                <th class="px-2 py-1.5 text-center">@L.Tr("Qté", "الكمية")</th>
+                                <th class="px-2 py-1.5 text-end">@L.Tr("P.U", "السعر الأحادي")</th>
+                                <th class="px-2 py-1.5 text-end">@L.Tr("P. total", "السعر الإجمالي")</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @for (var index = 0; index < row.Lines.Count; index++)
+                            {
+                                var line = row.Lines[index];
+                                var metadata = EquipmentCatalog.ParseJsonObject(line.EffectiveMetadataJson);
+                                var brand = First(line.Brand, line.EffectiveBrand, EquipmentCatalog.MetadataText(metadata["manufacturer"]));
+                                var catName = L.IsAr ? First(line.CategoryNameAr, line.CategoryNameFr) : First(line.CategoryNameFr, line.CategoryNameAr);
+                                var specs = string.Join(" · ", metadata.Where(kv => kv.Key != "manufacturer")
+                                    .Select(kv => EquipmentCatalog.MetadataText(kv.Value)).Where(v => !string.IsNullOrWhiteSpace(v)));
+                                <tr class="border-b border-slate-100 hover:bg-slate-50/50">
+                                    <td class="px-2 py-2 font-mono text-xs text-slate-400">@AcqUi.Pad2(index + 1)</td>
+                                    <td class="px-2 py-2">
+                                        <div class="flex flex-col items-start">
+                                            @if (!string.IsNullOrEmpty(catName))
+                                            {
+                                                <span class="inline-flex items-center rounded-md border border-cyan-200 bg-cyan-50 px-1.5 py-0.5 text-[10px] font-bold text-cyan-800 mb-0.5">@catName</span>
+                                            }
+                                            <span class="font-semibold text-slate-900">@First(line.ConsumableDesignation, line.Designation)</span>
+                                            @if (!string.IsNullOrEmpty(line.ConsumableCode))
+                                            {
+                                                <span class="font-mono text-[10px] text-slate-400" dir="ltr">@line.ConsumableCode</span>
+                                            }
+                                        </div>
+                                    </td>
+                                    <td class="px-2 py-2 text-xs">
+                                        @if (!string.IsNullOrEmpty(brand))
+                                        {
+                                            <span class="me-1.5 inline-flex items-center rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 font-black text-slate-800">@brand</span>
+                                        }
+                                        @if (!string.IsNullOrEmpty(specs))
+                                        {
+                                            <span class="text-slate-600">@specs</span>
+                                        }
+                                        else if (string.IsNullOrEmpty(brand))
+                                        {
+                                            <span class="text-slate-400">—</span>
+                                        }
+                                    </td>
+                                    <td class="px-2 py-2 text-center font-mono">
+                                        <span class="font-bold text-slate-900">@AcqUi.Qty(line.Quantity)</span>
+                                        @if (!string.IsNullOrEmpty(line.UnitOfMeasure))
+                                        {
+                                            <span class="ms-1 text-[11px] text-slate-500 font-normal">@PeopleAndUnits.UnitName(line.UnitOfMeasure, L.IsAr ? "ar" : "fr")</span>
+                                        }
+                                    </td>
+                                    <td class="px-2 py-2 text-end font-mono" dir="ltr">@AcqUi.Money(line.UnitPrice)</td>
+                                    <td class="px-2 py-2 text-end font-mono font-bold text-slate-900" dir="ltr">@AcqUi.Money(line.Quantity * line.UnitPrice)</td>
+                                </tr>
+                            }
+                        </tbody>
+                        <tfoot class="text-xs font-bold text-slate-700">
+                            <tr><td colspan="5" class="px-2 pt-2 text-end">@L.Tr("Total brut", "المجموع الخام")</td><td class="px-2 pt-2 text-end font-mono" dir="ltr">@AcqUi.Money(gross)</td></tr>
+                            <tr><td colspan="5" class="px-2 text-end">@L.Tr("Remise", "التخفيض") (@AcqUi.Qty(row.DiscountRate)%) · @L.Tr("Total HT", "المجموع خارج الرسم")</td><td class="px-2 text-end font-mono" dir="ltr">@AcqUi.Money(ht)</td></tr>
+                            <tr class="text-sm font-black text-slate-900"><td colspan="5" class="px-2 text-end">@L.Tr("TVA", "الرسم على القيمة المضافة") (@AcqUi.Qty(row.VatRate)%) · @L.Tr("Total TTC", "المجموع بكل الرسوم")</td><td class="px-2 text-end font-mono" dir="ltr">@AcqUi.Money(ttc)</td></tr>
+                        </tfoot>
+                    </table>
+                </div>
+            </article>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public IReadOnlyList<AcquisitionOrderRow> Orders { get; set; } = [];
+    [Parameter] public bool Loading { get; set; }
+    [Parameter] public bool CanWrite { get; set; }
+    [Parameter] public EventCallback<AcquisitionOrderRow> OnEdit { get; set; }
+    [Parameter] public EventCallback<AcquisitionOrderRow> OnAttachments { get; set; }
+
+    private static string First(params string?[] values) => values.FirstOrDefault(v => !string.IsNullOrEmpty(v)) ?? "";
+}

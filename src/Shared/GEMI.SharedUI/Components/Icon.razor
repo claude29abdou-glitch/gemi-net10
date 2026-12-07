@@ -1,0 +1,7 @@
+@* Équivalent des composants lucide-react : <Icon Name="Monitor" Class="h-4 w-4" /> *@
+@((MarkupString)IconRegistry.Svg(Name, Class))
+
+@code {
+    [Parameter, EditorRequired] public string Name { get; set; } = "Circle";
+    [Parameter] public string? Class { get; set; }
+}

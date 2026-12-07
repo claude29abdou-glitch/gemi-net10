@@ -1,0 +1,129 @@
+@* Fenêtre « Ajouter un personnel à la structure » (MODAL: DIRECT ADD PERSONNEL de settings/page.jsx). *@
+@using GEMI.Modules.Organisation.Core.Features.Settings
+
+<div class="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl w-[86vw] max-w-[1000px] max-h-[92vh] overflow-y-auto">
+        <div class="sticky top-0 bg-white z-10 px-6 py-4 border-b flex items-center justify-between">
+            <h2 class="font-black text-slate-900 flex items-center gap-2">
+                <Icon Name="UserPlus" Class="h-5 w-5 text-blue-600" />
+                <span>@L.Tr("Ajouter un personnel à la structure", "إضافة فرد وتعيينه في المصلحة")</span>
+            </h2>
+            <button type="button" @onclick="OnClose" class="p-2 rounded-lg hover:bg-slate-100"><Icon Name="X" Class="h-5 w-5" /></button>
+        </div>
+        <form @onsubmit="OnSubmit" class="p-6 grid sm:grid-cols-2 gap-4">
+            @if (!string.IsNullOrEmpty(Form.Id))
+            {
+                <p class="sm:col-span-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs font-bold text-amber-900">@L.Tr("Les anciens documents et remises restent au nom du destinataire initial. Utilisez un C12 pour réaffecter le matériel à une autre personne.", "تبقى السندات والتسليمات السابقة باسم مستلمها الأصلي. استعمل سند C12 لنقل العتاد إلى شخص آخر.")</p>
+            }
+            <div>
+                <label class="block text-xs font-bold text-slate-600 mb-1.5">@L.Tr("Identifiant (ID interne)", "المعرّف الآلي (ID)")</label>
+                <input @bind="Form.Matricule" placeholder="@L.Tr("Généré automatiquement (ex: ID-0001)", "يُنشأ تلقائياً (مثال: ID-0001)")"
+                       class="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm font-mono text-slate-600" dir="ltr" />
+            </div>
+            <div>
+                <label class="block text-xs font-bold text-slate-600 mb-1.5">@L.Tr("Grade militaire", "الرتبة العسكرية")</label>
+                <select value="@Form.RankId" @onchange="OnRankChanged" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-600">
+                    <option value="">— @L.Tr("Choisir un grade", "اختيار الرتبة") —</option>
+                    @foreach (var r in Ranks)
+                    {
+                        <option value="@r.Id">@(L.IsAr ? r.LabelAr : r.LabelFr) (@r.Code)</option>
+                    }
+                </select>
+            </div>
+            <div>
+                <label class="block text-xs font-bold text-slate-600 mb-1.5">@L.Tr("Nom (Français)", "اللقب (بالفرنسية)")</label>
+                <input @bind="Form.LastName" placeholder="NOM..." class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-600" />
+            </div>
+            <div>
+                <label class="block text-xs font-bold text-slate-600 mb-1.5">@L.Tr("Prénom (Français)", "الاسم (بالفرنسية)")</label>
+                <input @bind="Form.FirstName" placeholder="Prénom..." class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-600" />
+            </div>
+            <div class="sm:col-span-2">
+                <label class="block text-xs font-bold text-slate-600 mb-1.5">@L.Tr("Nom et prénom complet en arabe", "الاسم واللقب الكامل بالعربية")</label>
+                <input @bind="Form.FullNameAr" placeholder="فلان بن فلان..." class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-600" dir="rtl" />
+            </div>
+            <div class="sm:col-span-2">
+                <label class="block text-xs font-bold text-slate-600 mb-1.5">@L.Tr("Structure / Service de rattachement", "المصلحة / الهيكل التابع له") <span class="text-rose-500">*</span></label>
+                <select required @bind="Form.OrganizationalUnitId" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-600">
+                    <option value="">— @L.Tr("Sélectionner la structure", "اختيار المصلحة") —</option>
+                    @foreach (var x in Structures.Where(x => x.IsActive))
+                    {
+                        <option value="@x.Id">@NameOf(x) (@x.Code)</option>
+                    }
+                </select>
+            </div>
+
+            <div class="sm:col-span-2 space-y-2">
+                <label class="block text-xs font-bold text-slate-700">@L.Tr("Qualité dans la structure", "الصفة والمسؤولية في المصلحة") <span class="text-rose-500">*</span></label>
+                <div class="grid sm:grid-cols-2 gap-3">
+                    <label class="@($"p-3.5 rounded-xl border flex items-start gap-3 cursor-pointer transition {(Form.IsUnitHead ? "border-amber-500 bg-amber-50/70 shadow-xs ring-1 ring-amber-400" : "border-slate-200 hover:border-slate-300 bg-white")}")">
+                        <input type="radio" name="situationRadioSettings" checked="@Form.IsUnitHead" @onchange="() => Form.IsUnitHead = true" class="mt-1" />
+                        <div>
+                            <div class="font-black text-xs text-amber-950 flex items-center gap-1.5">
+                                <Icon Name="Crown" Class="h-4 w-4 text-amber-600" />
+                                <span>@L.Tr("Chef de la structure / Responsable", "رئيس المصلحة (المسؤول الأول)")</span>
+                            </div>
+                            <p class="text-[11px] text-slate-500 mt-1">@L.Tr("Responsable officiel de l’entité et ordonnateur des mouvements", "المسؤول الأول المعتمد على المصلحة")</p>
+                        </div>
+                    </label>
+                    <label class="@($"p-3.5 rounded-xl border flex items-start gap-3 cursor-pointer transition {(!Form.IsUnitHead ? "border-teal-500 bg-teal-50/70 shadow-xs ring-1 ring-teal-400" : "border-slate-200 hover:border-slate-300 bg-white")}")">
+                        <input type="radio" name="situationRadioSettings" checked="@(!Form.IsUnitHead)" @onchange="() => Form.IsUnitHead = false" class="mt-1" />
+                        <div>
+                            <div class="font-black text-xs text-teal-950 flex items-center gap-1.5">
+                                <Icon Name="Users" Class="h-4 w-4 text-teal-600" />
+                                <span>@L.Tr("Membre / Personnel du service", "موظف / فرد تابع للمصلحة")</span>
+                            </div>
+                            <p class="text-[11px] text-slate-500 mt-1">@L.Tr("Fait partie de l’équipe de la structure", "فرد يعمل ضمن طاقم وعناصر المصلحة")</p>
+                        </div>
+                    </label>
+                </div>
+            </div>
+
+            <div>
+                <label class="block text-xs font-bold text-slate-600 mb-1.5">@L.Tr("Date d'affectation", "تاريخ التعيين")</label>
+                <input type="date" value="@Form.AssignmentDate" @onchange="e => Form.AssignmentDate = e.Value?.ToString()" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-600" />
+            </div>
+            <div>
+                <label class="block text-xs font-bold text-slate-600 mb-1.5">@L.Tr("Statut", "الحالة")</label>
+                <select @bind="Form.Status" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-600 font-bold">
+                    <option value="ACTIVE">@L.Tr("Actif", "نشط")</option>
+                    <option value="INACTIVE">@L.Tr("Inactif", "غير نشط")</option>
+                    <option value="ARCHIVED">@L.Tr("Archivé", "مؤرشف")</option>
+                </select>
+            </div>
+            <div class="sm:col-span-2">
+                <label class="block text-xs font-bold text-slate-600 mb-1.5">@L.Tr("Observations", "ملاحظات")</label>
+                <input type="text" @bind="Form.Observations" placeholder="@L.Tr("Observations éventuelles...", "ملاحظات إضافية إن وجدت...")"
+                       class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-600" />
+            </div>
+            <div class="sm:col-span-2 flex justify-end gap-2 pt-4 border-t border-slate-100">
+                <button type="button" @onclick="OnClose" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold">@L.Tr("Annuler", "إلغاء")</button>
+                <button type="submit" disabled="@Saving" class="px-5 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold inline-flex items-center gap-2 shadow-sm">
+                    <Icon Name="Save" Class="h-4 w-4" />
+                    <span>@(Saving ? L.Tr("Enregistrement...", "جاري الحفظ...") : L.Tr("Enregistrer le personnel", "حفظ بيانات الفرد"))</span>
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public PersonForm Form { get; set; } = default!;
+    [Parameter] public IReadOnlyList<StructureRow> Structures { get; set; } = [];
+    [Parameter] public IReadOnlyList<RankRow> Ranks { get; set; } = [];
+    [Parameter] public bool Saving { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback OnSubmit { get; set; }
+
+    private string NameOf(StructureRow s) =>
+        new[] { L.IsAr ? s.NameAr : s.NameFr, s.Name, L.IsAr ? s.NameFr : s.NameAr }.FirstOrDefault(v => !string.IsNullOrEmpty(v)) ?? "";
+
+    // Le choix d'un grade recopie son libellé dans rank_title (comme la version React).
+    private void OnRankChanged(ChangeEventArgs e)
+    {
+        var id = e.Value?.ToString() ?? "";
+        var rank = Ranks.FirstOrDefault(r => r.Id == id);
+        Form.RankId = id;
+        if (rank is not null) Form.RankTitle = L.IsAr ? rank.LabelAr : rank.LabelFr;
+    }
+}

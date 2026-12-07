@@ -1,0 +1,662 @@
+@* Documents comptables : C12 / C11 / C7, journal C13, création, modification, aperçu officiel et suppression sécurisée (ex-app/documents/page.jsx). *@
+@using GEMI.Modules.Documents.Core.Features.Registry
+@using GEMI.SharedKernel.Events
+@using GEMI.SharedKernel.Security
+@using Microsoft.JSInterop
+@inject IDispatcher Dispatcher
+@inject ICurrentUser CurrentUser
+@inject IDataChangeNotifier DataChanges
+@inject ConfirmService Confirm
+@inject IJSRuntime JS
+
+<ConfirmHost />
+
+<div class="documents-page space-y-6">
+    @* Header *@
+    <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
+        <div>
+            <div class="flex items-center space-x-3 space-x-reverse">
+                <div class="h-10 w-10 rounded-xl bg-teal-700 text-white flex items-center justify-center shadow-md">
+                    <Icon Name="FileText" Class="h-5 w-5" />
+                </div>
+                <div>
+                    <h1 class="text-2xl font-black text-slate-800">@L.T("documents.title")</h1>
+                    <p class="text-sm text-slate-500 font-medium">@L.T("documents.subtitle")</p>
+                </div>
+            </div>
+        </div>
+
+        <div class="flex items-center space-x-2 space-x-reverse">
+            <a href="/import?type=c11"
+               class="flex items-center space-x-1.5 space-x-reverse px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-all shadow-2xs"
+               title="@(isAr ? "استيراد السندات C11 / C12 وتحميل النماذج" : "Importer des documents C11 / C12 et télécharger les modèles")">
+                <Icon Name="FileSpreadsheet" Class="h-4 w-4 text-emerald-700" />
+                <span>@(isAr ? "النماذج والاستيراد" : "Modèles & Importation")</span>
+            </a>
+            @if (canManageDocuments)
+            {
+                <button type="button" @onclick="OpenCreateAsync"
+                        class="flex items-center space-x-2 space-x-reverse px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white rounded-xl text-xs font-bold shadow-md transition-all active:scale-[0.98]">
+                    <Icon Name="Plus" Class="h-4 w-4" />
+                    <span>@L.T("documents.create")</span>
+                </button>
+            }
+        </div>
+    </div>
+
+    @* Feedback Toast *@
+    @if (!string.IsNullOrEmpty(feedbackMessage))
+    {
+        <div class="@($"p-4 rounded-xl flex items-center space-x-3 space-x-reverse text-sm font-bold shadow-md {(feedbackType == "success" ? "bg-emerald-50 text-emerald-800 border border-emerald-200" : "bg-rose-50 text-rose-800 border border-rose-200")}")">
+            @if (feedbackType == "success")
+            {
+                <Icon Name="CheckCircle" Class="h-5 w-5 text-emerald-600" />
+            }
+            else
+            {
+                <Icon Name="AlertCircle" Class="h-5 w-5 text-rose-600" />
+            }
+            <span>@feedbackMessage</span>
+        </div>
+    }
+
+    @* Filter tabs *@
+    <div class="documents-filters bg-white p-4 rounded-2xl shadow-sm border border-slate-200 flex flex-wrap gap-3 items-center justify-between">
+        <div class="flex flex-wrap gap-2">
+            @foreach (var (id, label) in new[]
+            {
+                ("", isAr ? "كافة السندات" : "Tous les documents"),
+                ("C12", isAr ? "سندات C12 (توزيع / إرجاع)" : "Bons C12 Distribution / Réintégration"),
+                ("C11", isAr ? "سندات الإدخال C11" : "Bons d’Entrée C11"),
+                ("C7", isAr ? "أوامر الإصلاح C7" : "Ordres de Réparation C7"),
+                ("journal_c13", isAr ? "دفتر حركة المواد C13" : "Journal des mouvements C13"),
+            })
+            {
+                var tab = id;
+                <button type="button" @key="tab" @onclick="() => ChangeTabAsync(tab)"
+                        class="@($"px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 {(filterType == tab ? "bg-teal-700 text-white shadow-sm" : "bg-slate-100 hover:bg-slate-200 text-slate-700")}")">
+                    <span>@label</span>
+                </button>
+            }
+        </div>
+
+        <div class="flex w-full flex-wrap items-center gap-2">
+            <div class="relative min-w-[18rem] flex-[2_1_22rem]">
+                <Icon Name="Search" Class="absolute start-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+                <input type="search" value="@search" @oninput="OnSearchInput"
+                       placeholder="@(filterType == "journal_c13"
+                           ? (isAr ? "بحث في دفتر اليومية C13 بالرقم، التعيين أو العتاد..." : "Recherche journal C13 par n°, détails, matériel...")
+                           : (isAr ? "بحث برقم السند، المصلحة (الرمز أو الاسم)، المستفيد، العتاد..." : "Recherche par n°, service (code ou nom), bénéficiaire, matériel..."))"
+                       class="w-full ps-9 pe-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100" />
+            </div>
+            @if (filterType != "journal_c13")
+            {
+                <select value="@filterService" @onchange="OnServiceChanged"
+                        class="px-3 py-1.5 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 outline-none focus:border-teal-600 max-w-[220px]"
+                        title="@(isAr ? "تصفية حسب المصلحة / الهيكل" : "Filtrer par structure / service")">
+                    <option value="">@(isAr ? "كافة المصالح والهياكل" : "Toutes les structures")</option>
+                    @foreach (var unit in (references?.Units ?? []).Where(u => u.IsActive))
+                    {
+                        <option value="@unit.Id">@UnitOption(unit)</option>
+                    }
+                </select>
+
+                <select value="@filterStatus" @onchange="OnStatusChanged" class="px-3 py-1.5 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 outline-none">
+                    <option value="">@L.T("documents.allStatuses")</option>
+                    <option value="Draft">@L.T("status.Draft")</option>
+                    <option value="Approved">@L.T("status.Approved")</option>
+                    <option value="Executed">@L.T("status.Executed")</option>
+                    <option value="Cancelled">@L.T("status.Cancelled")</option>
+                </select>
+            }
+        </div>
+    </div>
+
+    @if (filterType == "journal_c13")
+    {
+        @JournalTable()
+    }
+    else
+    {
+        @DocumentsTable()
+    }
+
+    @if (totalDocuments > PageSize && filterType != "journal_c13")
+    {
+        <nav class="flex items-center justify-center gap-3 rounded-2xl border border-slate-200 bg-white p-3 text-sm font-semibold" aria-label="@(isAr ? "صفحات السندات" : "Pages des documents")">
+            <button type="button" disabled="@(page <= 1 || loading)" @onclick="() => GoToPageAsync(page - 1)" class="rounded-lg border border-slate-200 px-3 py-1.5 text-teal-800 disabled:opacity-40">@(isAr ? "السابق" : "Précédent")</button>
+            <span>@(page) / @PageCount</span>
+            <button type="button" disabled="@(page >= PageCount || loading)" @onclick="() => GoToPageAsync(page + 1)" class="rounded-lg border border-slate-200 px-3 py-1.5 text-teal-800 disabled:opacity-40">@(isAr ? "التالي" : "Suivant")</button>
+        </nav>
+    }
+
+    @* CREATE DOCUMENT MODAL *@
+    @if (formSeed is not null && references is not null)
+    {
+        <DocumentFormModal @key="formVersion" Seed="formSeed" References="references" OnClose="CloseForm" OnSaved="OnFormSaved" OnError="OnFormError" />
+    }
+
+    @* MODAL: SECURE DELETION *@
+    @if (deleteTarget is not null)
+    {
+        @DeleteModal(deleteTarget)
+    }
+
+    @* OFFICIAL DOCUMENT MODAL *@
+    @if (previewDoc is not null)
+    {
+        <OfficialDocumentModal Document="previewDoc" Organization="organization"
+                               CanReorder="@(canManageDocuments && previewDoc.Type == "C12")"
+                               OnReordered="OnReordered"
+                               OnClose="() => previewDoc = null"
+                               OnCreateRestitution="CreateRestitutionFromPreviewAsync" />
+    }
+</div>
+
+@code {
+    private RenderFragment JournalTable() => __builder =>
+    {
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+            <div class="p-4 bg-slate-50/70 border-b border-slate-200 flex items-center justify-between">
+                <div class="flex items-center gap-2 text-slate-800 font-black text-sm">
+                    <Icon Name="FileCheck2" Class="h-4 w-4 text-teal-700" />
+                    <span>@(isAr ? "دفتر اليومية لتسجيل حركة المواد (سجل C13)" : "Journal des mouvements de matières (Registre C13)")</span>
+                </div>
+                <span class="text-xs font-mono font-bold bg-teal-50 text-teal-800 px-3 py-1 rounded-full border border-teal-200">
+                    @journalEntries.Count @(isAr ? "حركة مسجلة" : "enregistrements")
+                </span>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="documents-list-table w-full text-right">
+                    <thead class="bg-slate-50 text-slate-700 font-bold border-b border-slate-200 text-xs uppercase tracking-wider">
+                        <tr>
+                            <th class="py-3.5 px-4 text-center">@(isAr ? "رقم السند المرجعي" : "N° Document")</th>
+                            <th class="py-3.5 px-4 text-center">@(isAr ? "اتجاه الحركة" : "Direction")</th>
+                            <th class="py-3.5 px-4">@(isAr ? "تاريخ وقيد الحركة" : "Date d’enregistrement")</th>
+                            <th class="py-3.5 px-4">@(isAr ? "العتاد ورقم الجرد" : "Équipement / Inventaire")</th>
+                            <th class="py-3.5 px-4">@(isAr ? "التفاصيل والبيان" : "Détails & libellé")</th>
+                            <th class="py-3.5 px-4 text-center">@(isAr ? "معاينة" : "Aperçu")</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100 text-xs">
+                        @if (loading)
+                        {
+                            <tr><td colspan="6" class="py-12 text-center text-slate-400 font-bold">@L.T("documents.loading")</td></tr>
+                        }
+                        else if (journalEntries.Count == 0)
+                        {
+                            <tr><td colspan="6" class="py-12 text-center text-slate-400 font-semibold">@L.T("documents.noResults")</td></tr>
+                        }
+                        else
+                        {
+                            @foreach (var entry in journalEntries)
+                            {
+                                var docId = entry.DocId;
+                                <tr @key="entry.Id" class="hover:bg-slate-50/80 transition-colors">
+                                    <td class="py-3 px-4 font-mono font-bold text-center">
+                                        <span class="px-2 py-0.5 rounded bg-teal-50 text-teal-800 font-black border border-teal-200">@DocumentView.FormatNumber(entry.DocumentNumber)</span>
+                                    </td>
+                                    <td class="py-3 px-4 text-center">
+                                        <span class="@($"px-2 py-0.5 rounded font-bold text-[11px] {(IsEntryDirection(entry.Direction) ? "bg-blue-100 text-blue-800" : "bg-amber-100 text-amber-800")}")">@entry.Direction</span>
+                                    </td>
+                                    <td class="py-3 px-4 font-mono text-[11px] text-slate-600">@DateFormat.DateTimeText(entry.RecordedAt, "—")</td>
+                                    <td class="py-3 px-4">
+                                        <div class="font-bold text-slate-900">@(DocumentView.First(entry.InventoryNumber) ?? "—")</div>
+                                        <div class="text-[11px] text-slate-500">@(DocumentView.First(entry.EquipmentDesignation, entry.Model) ?? "")</div>
+                                    </td>
+                                    <td class="py-3 px-4 text-slate-700 max-w-md">
+                                        <div class="line-clamp-2" title="@entry.Details">@(DocumentView.First(entry.Details) ?? "—")</div>
+                                    </td>
+                                    <td class="py-3 px-4 text-center">
+                                        @if (!string.IsNullOrEmpty(docId))
+                                        {
+                                            <button type="button" @onclick="() => OpenDocumentByIdAsync(docId)"
+                                                    class="inline-flex items-center gap-1 px-2.5 py-1 bg-teal-50 hover:bg-teal-100 text-teal-800 rounded-lg font-bold border border-teal-200 text-xs">
+                                                <Icon Name="Eye" Class="h-3.5 w-3.5" />
+                                                <span>@(isAr ? "معاينة" : "Aperçu")</span>
+                                            </button>
+                                        }
+                                        else
+                                        {
+                                            <span class="text-slate-400 text-xs">—</span>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    };
+
+    private RenderFragment DocumentsTable() => __builder =>
+    {
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+            <div class="overflow-x-auto">
+                <table class="documents-list-table w-full text-start">
+                    <colgroup>
+                        <col style="width: 13%" />
+                        <col style="width: 8%" />
+                        <col style="width: 9%" />
+                        <col style="width: 17%" />
+                        <col style="width: 14%" />
+                        <col style="width: 15%" />
+                        <col style="width: 12%" />
+                        <col style="width: 12%" />
+                    </colgroup>
+                    <thead class="bg-slate-50 text-slate-700 font-bold border-b border-slate-200 text-xs uppercase tracking-wider">
+                        <tr>
+                            <SortableTableHeader Column="type" Label="@L.T("documents.type")" SortBy="@sortBy" SortDirection="@sortDirection" OnSort="ToggleSortAsync" Class="py-3.5 px-4" />
+                            <SortableTableHeader Column="number" Label="@(isAr ? "رقم السند" : "N° Document")" SortBy="@sortBy" SortDirection="@sortDirection" OnSort="ToggleSortAsync" Class="py-3.5 px-4" />
+                            <SortableTableHeader Column="issued_at" Label="@L.T("documents.issueDate")" SortBy="@sortBy" SortDirection="@sortDirection" OnSort="ToggleSortAsync" Class="py-3.5 px-4" />
+                            <SortableTableHeader Column="units" Label="@(isAr ? "المصلحة المستفيدة" : "Service destinataire")" SortBy="@sortBy" SortDirection="@sortDirection" OnSort="ToggleSortAsync" Class="py-3.5 px-4" />
+                            <th class="py-3.5 px-4 text-start font-bold">@(isAr ? "المستفيد / الفرد" : "Bénéficiaire")</th>
+                            <th class="py-3.5 px-4 text-start font-bold">@(isAr ? "الغرض / الملاحظة" : "Objet / Remarque")</th>
+                            <SortableTableHeader Column="status" Label="@L.T("documents.status")" SortBy="@sortBy" SortDirection="@sortDirection" OnSort="ToggleSortAsync" Align="center" Class="py-3.5 px-4 text-center" />
+                            <th class="py-3.5 px-4 text-center font-bold">@L.T("documents.actions")</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100">
+                        @if (loading)
+                        {
+                            <tr><td colspan="8" class="py-12 text-center text-slate-400 font-bold">@L.T("documents.loading")</td></tr>
+                        }
+                        else if (documents.Count == 0)
+                        {
+                            <tr><td colspan="8" class="py-12 text-center text-slate-400 font-semibold">@L.T("documents.noResults")</td></tr>
+                        }
+                        else
+                        {
+                            @foreach (var row in documents)
+                            {
+                                @DocumentRowView(row)
+                            }
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    };
+
+    private RenderFragment DocumentRowView(DocumentRow doc) => __builder =>
+    {
+        var isHighlighted = DocId == doc.Id;
+        var info = doc.ReintegrationInfo;
+        var isFullyReintegrated = info?.IsFullyReintegrated == true;
+        var isPartialReintegrated = info?.IsPartiallyReintegrated == true;
+        var restNumbers = info?.ReintegrationNumbers ?? [];
+        var restAr = restNumbers.Count > 0 ? string.Join("، ", restNumbers) : "سند استرجاع";
+        var restFr = restNumbers.Count > 0 ? string.Join(", ", restNumbers) : "C12R";
+        var maintenanceLinked = !string.IsNullOrEmpty(doc.Snapshot["maintenance_case_id"]);
+        <tr @key="doc.Id" class="@($"transition-colors {(isHighlighted ? "bg-teal-50/70 border-r-4 border-teal-600" : isFullyReintegrated ? "bg-slate-50/70 hover:bg-slate-100/80 opacity-95" : "hover:bg-slate-50/80")}")">
+            @* 1. Type Badge *@
+            <td class="py-3 px-4 font-black">@TypeBadge(doc)</td>
+
+            @* 2. Numéro *@
+            <td class="py-3 px-4 font-mono font-black text-slate-900 text-sm" dir="ltr">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                    <span>@DocumentView.ListNumber(doc)</span>
+                    @if (isFullyReintegrated)
+                    {
+                        <span class="px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider bg-rose-50 text-rose-700 border border-rose-200 shadow-2xs"
+                              title="@(isAr ? $"هذا السند غير ساري المفعول لأن جميع عتاده استُرجع بموجب {restAr}" : $"Ce document n'est plus valable : tout le matériel a été réintégré via {restFr}")">
+                            @(isAr ? "غير ساري (مُسترجع)" : "Caduc (Réintégré)")
+                        </span>
+                    }
+                </div>
+            </td>
+
+            @* 3. Date d'émission *@
+            <td class="py-3 px-4 font-mono text-xs text-slate-500">@DateFormat.Date(doc.IssuedAt)</td>
+
+            @* 4. Service destinataire *@
+            <td class="py-3 px-4">
+                @if (!string.IsNullOrEmpty(doc.TargetUnitName))
+                {
+                    <div class="text-xs">
+                        <div class="font-bold text-slate-900">@(isAr ? DocumentView.First(doc.TargetUnitNameAr, doc.TargetUnitName) : DocumentView.First(doc.TargetUnitNameFr, doc.TargetUnitName))</div>
+                        @if (!string.IsNullOrEmpty(doc.TargetUnitCode))
+                        {
+                            <span class="inline-block mt-0.5 font-mono text-[10px] text-teal-700 bg-teal-50 px-1.5 py-0.5 rounded border border-teal-200" dir="ltr">@doc.TargetUnitCode</span>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <span class="text-slate-400 text-xs">—</span>
+                }
+            </td>
+
+            @* 5. Bénéficiaire *@
+            <td class="py-3 px-4">@BeneficiaryCell(doc)</td>
+
+            @* 6. Objet / Remarque *@
+            <td class="py-3 px-4 text-xs text-slate-600 max-w-xs">
+                <div class="line-clamp-2" title="@(DocumentView.First(doc.Notes, doc.Title) ?? "")">@(DocumentView.First(doc.Notes, doc.Title) ?? "—")</div>
+                @if (doc.Type == "C7" && doc.Items.Count > 0)
+                {
+                    <div class="mt-1 font-mono text-[11px] font-bold text-amber-800 bg-amber-50/90 px-2 py-0.5 rounded border border-amber-200/90 inline-block">
+                        @(DocumentView.First(doc.Items[0].InventoryNumber, doc.Items[0].RegistrationNumber))
+                    </div>
+                }
+            </td>
+
+            @* 7. Statut *@
+            <td class="py-3 px-4 text-center">
+                <div class="flex flex-col items-center gap-1">
+                    @{ var badge = DocumentView.StatusBadge(doc.Status, L.T); }
+                    <span class="@($"px-2.5 py-1 rounded-full text-xs font-bold {badge.Classes}")">@badge.Label</span>
+                    @if (isFullyReintegrated)
+                    {
+                        <span class="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-black text-slate-700 border border-slate-300"
+                              title="@(isAr ? $"تم استرجاع كامل العتاد بموجب {restAr}" : $"Réintégré par {restFr}")">
+                            @(isAr ? "مُسترجع كلياً" : "Totalement réintégré")
+                        </span>
+                    }
+                    else if (isPartialReintegrated)
+                    {
+                        <span class="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800 border border-amber-200"
+                              title="@(isAr ? $"تم استرجاع {info!.ReintegratedEquipmentCount} من أصل {info.TotalEquipmentCount} عتاد" : $"Réintégré {info!.ReintegratedEquipmentCount}/{info.TotalEquipmentCount} équipement(s)")">
+                            @(isAr ? "استرجاع جزئي" : "Réintégration partielle")
+                        </span>
+                    }
+                    @if (doc.SentAt is not null)
+                    {
+                        <span class="rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-bold text-blue-800" title="@DateFormat.DateTimeText(doc.SentAt)">@L.T("documents.sent")</span>
+                    }
+                </div>
+            </td>
+
+            <td class="py-3 px-4 text-center">
+                <div class="documents-row-actions">
+                    @if (canManageDocuments && doc.Type == "C12" && doc.Status != "Cancelled" && !maintenanceLinked)
+                    {
+                        <button type="button" @onclick="() => EditC12Async(doc)"
+                                class="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-bold text-slate-800 hover:bg-slate-100"
+                                title="@(isAr ? "تعديل عناصر السند أو رقمه" : "Modifier les articles ou le numéro du C12")"
+                                aria-label="@(isAr ? "تعديل السند" : "Modifier le C12")">
+                            <Icon Name="Edit3" Class="h-3.5 w-3.5" />
+                            <span>@(isAr ? "تعديل" : "Modifier")</span>
+                        </button>
+                    }
+                    @if (canManageDocuments && doc.Type is "C11" or "C7" && doc.Status != "Cancelled" && string.IsNullOrEmpty(doc.AcquisitionOrderId) && !maintenanceLinked)
+                    {
+                        <button type="button" @onclick="() => EditStandaloneAsync(doc)"
+                                class="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-bold text-slate-800 hover:bg-slate-100">
+                            <Icon Name="Edit3" Class="h-3.5 w-3.5" /><span>@(isAr ? "تعديل" : "Modifier")</span>
+                        </button>
+                    }
+                    @if (canManageDocuments && doc.Type == "C12")
+                    {
+                        <button type="button" @onclick="() => CloneC12Async(doc)" class="p-1.5 text-blue-700 hover:bg-blue-50 rounded-lg"
+                                title="@L.T("documents.clone")" aria-label="@L.T("documents.clone")">
+                            <Icon Name="Copy" Class="h-4 w-4" />
+                        </button>
+                    }
+                    @if (canManageDocuments && doc.Type == "C12" && !IsRestitutionRow(doc))
+                    {
+                        if (isFullyReintegrated)
+                        {
+                            <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-500 font-bold text-xs border border-slate-200 cursor-not-allowed select-none"
+                                  title="@(isAr ? $"تم استرجاع كامل العتاد المسجل في هذا السند مسبقاً بموجب {restAr}" : $"Tout le matériel de ce bon a déjà été réintégré via {restFr}")">
+                                <Icon Name="CheckCircle" Class="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                                <span>@(isAr ? "تم الاسترجاع" : "Tout réintégré")</span>
+                            </span>
+                        }
+                        else
+                        {
+                            <button type="button" @onclick="() => CreateRestitutionFromC12Async(doc)"
+                                    class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500 text-amber-900 hover:text-white font-black text-xs border border-amber-500/30 transition shadow-2xs"
+                                    title="@(isAr ? "تحرير سند C12 استرجاع لهذا العتاد" : "Créer un C12 de réintégration pour ce matériel")"
+                                    aria-label="@(isAr ? "تحرير سند C12 استرجاع" : "Créer C12 réintégration")">
+                                <Icon Name="RotateCcw" Class="h-3.5 w-3.5" />
+                                <span>@(isAr ? "C12 استرجاع" : "C12 Réintégration")</span>
+                            </button>
+                        }
+                    }
+                    @* Aperçu et impression du formulaire officiel *@
+                    <button type="button" @onclick="() => previewDoc = doc"
+                            class="documents-preview-action inline-flex items-center gap-1.5 rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1.5 font-bold text-teal-800 hover:bg-teal-100"
+                            title="@L.T("documents.preview")">
+                        <Icon Name="Eye" Class="h-4 w-4" />
+                        <span>@(isAr ? "معاينة" : "Aperçu")</span>
+                    </button>
+
+                    @if (canManageDocuments && doc.Status is "Draft" or "Submitted" or "Verified" or "Approved" && doc.Type == "C12")
+                    {
+                        <button type="button" @onclick="() => ExecuteAsync(doc)"
+                                class="px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 rounded-lg font-bold flex items-center space-x-1 space-x-reverse"
+                                title="@L.T("documents.completeLegacy")">
+                            <Icon Name="CheckCircle" Class="h-3.5 w-3.5" />
+                            <span>@L.T("documents.completeLegacy")</span>
+                        </button>
+                    }
+                    @if (canManageDocuments && doc.SentAt is null && doc.Status is "Executed" or "Approved")
+                    {
+                        <button type="button" @onclick="() => MarkSentAsync(doc)"
+                                class="inline-flex items-center gap-1 rounded-lg bg-blue-50 px-2.5 py-1 font-bold text-blue-800 hover:bg-blue-100"
+                                title="@L.T("documents.markSent")">
+                            <Icon Name="Send" Class="h-3.5 w-3.5" />
+                            <span>@L.T("documents.markSent")</span>
+                        </button>
+                    }
+
+                    @* Annulation du document *@
+                    @if (canManageDocuments && doc.SentAt is null && doc.Status is "Draft" or "Submitted" or "Verified" or "Approved" or "Executed")
+                    {
+                        <button type="button" @onclick="() => CancelAsync(doc)" class="p-1 text-slate-400 hover:text-rose-600 hover:bg-slate-100 rounded-lg"
+                                title="@L.T("documents.cancelHelp")">
+                            <Icon Name="XCircle" Class="h-4 w-4" />
+                        </button>
+                    }
+
+                    @* Suppression sécurisée en cascade : rétablit états et stock, supprime les pièces liées. *@
+                    @if (CanDeleteDocument(doc))
+                    {
+                        <button type="button" @onclick="() => OpenDelete(doc)"
+                                class="inline-flex items-center gap-1 rounded-lg border border-rose-300 px-2.5 py-1 text-xs font-bold text-rose-700 hover:bg-rose-600 hover:text-white transition"
+                                title="@(isAr ? "حذف السند والوثائق المرتبطة بالتتابع" : "Supprimer ce document et ses pièces liées en cascade")">
+                            <Icon Name="Trash2" Class="h-3.5 w-3.5" />
+                            <span>@(isAr ? "حذف" : "Supprimer")</span>
+                        </button>
+                    }
+
+                    @* Suppression définitive d'un document annulé *@
+                    @if (canManageDocuments && doc.Status == "Cancelled")
+                    {
+                        <button type="button" @onclick="() => DeletePermanentAsync(doc)"
+                                class="p-1.5 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition"
+                                title="@(isAr ? "حذف تام لهذا السند الملغى" : "Supprimer définitivement ce document annulé")"
+                                aria-label="@(isAr ? "حذف تام للسند الملغى" : "Supprimer définitivement")">
+                            <Icon Name="Trash2" Class="h-4 w-4" />
+                        </button>
+                    }
+                </div>
+            </td>
+        </tr>
+    };
+
+    /// <summary>getDocTypeBadge de document-display.jsx.</summary>
+    private RenderFragment TypeBadge(DocumentRow doc) => __builder =>
+    {
+        if (doc.Type == "C12")
+        {
+            if (IsRestitutionRow(doc))
+            {
+                <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-black bg-amber-100 text-amber-900 border border-amber-300">
+                    <Icon Name="RotateCcw" Class="h-3 w-3 text-amber-700" />
+                    <span>@(isAr ? "C12 استرجاع" : "C12 Réintégration")</span>
+                </span>
+                return;
+            }
+            if (doc.IsReassignment)
+            {
+                <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-black bg-purple-100 text-purple-900 border border-purple-300">
+                    <span>@(isAr ? "C12 تحويل" : "C12 Réassignation")</span>
+                </span>
+                return;
+            }
+            var info = doc.ReintegrationInfo;
+            var isReintegrated = info?.IsFullyReintegrated == true;
+            var isPartial = info?.IsPartiallyReintegrated == true;
+            var restNumbers = info?.ReintegrationNumbers ?? [];
+            var restTooltip = isAr
+                ? (restNumbers.Count > 0 ? $"تم استرجاع كامل العتاد بموجب {string.Join("، ", restNumbers)}" : "تم استرجاع كامل عتاد هذا السند")
+                : (restNumbers.Count > 0 ? $"Matériel totalement réintégré via {string.Join(", ", restNumbers)}" : "Matériel totalement réintégré");
+            <div class="flex flex-col gap-1 items-start">
+                <span class="@($"inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-black border {(isReintegrated ? "bg-slate-100 text-slate-700 border-slate-300" : "bg-teal-100 text-teal-900 border border-teal-300")}")">
+                    <Icon Name="ArrowUpRight" Class="h-3 w-3 text-teal-700" />
+                    <span>@(isAr ? "C12 توزيع" : "C12 Distribution")</span>
+                </span>
+                @if (IsConsumablesC12(doc))
+                {
+                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-sky-100 text-sky-900 border border-sky-300">@(isAr ? "مستهلكات" : "Consommables")</span>
+                }
+                @if (isReintegrated)
+                {
+                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-black bg-slate-200 text-slate-800 border border-slate-300 shadow-2xs" title="@restTooltip">
+                        <Icon Name="CheckCircle" Class="h-3 w-3 text-emerald-700 shrink-0" />
+                        <span>@(isAr ? "مُسترجع كلياً" : "Réintégré")</span>
+                    </span>
+                }
+                @if (!isReintegrated && isPartial)
+                {
+                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300"
+                          title="@(isAr ? $"تم استرجاع {info!.ReintegratedEquipmentCount} من أصل {info.TotalEquipmentCount} عتاد" : $"Réintégré {info!.ReintegratedEquipmentCount}/{info.TotalEquipmentCount} équipement(s)")">
+                        <span>@(isAr ? $"مُسترجع ({info.ReintegratedEquipmentCount}/{info.TotalEquipmentCount})" : $"Réintégré ({info.ReintegratedEquipmentCount}/{info.TotalEquipmentCount})")</span>
+                    </span>
+                }
+            </div>
+            return;
+        }
+        if (doc.Type == "C11")
+        {
+            <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-black bg-emerald-100 text-emerald-900 border border-emerald-300">
+                <span>@(isAr ? "سند إدخال C11" : "C11 Entrée")</span>
+            </span>
+            return;
+        }
+        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-black bg-blue-100 text-blue-900 border border-blue-300">
+            <span>@(isAr ? "أمر إصلاح C7" : "C7 Réparation")</span>
+        </span>
+    };
+
+    /// <summary>getBeneficiaryDisplay de document-display.jsx.</summary>
+    private RenderFragment BeneficiaryCell(DocumentRow doc) => __builder =>
+    {
+        var (rank, name, requestingUnit) = DocumentView.Beneficiary(doc, isAr);
+        if (rank is null && name is null)
+        {
+            if (!string.IsNullOrEmpty(requestingUnit))
+            {
+                <div class="text-xs">
+                    <span class="inline-block text-[10px] font-bold text-amber-800 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200 mb-0.5">
+                        @(isAr ? "المصلحة الحائزة" : "Service demandeur")
+                    </span>
+                    <div class="font-bold text-slate-800 line-clamp-1" title="@requestingUnit">@requestingUnit</div>
+                </div>
+            }
+            else
+            {
+                <span class="text-slate-400 text-xs">—</span>
+            }
+            return;
+        }
+        <div class="text-xs">
+            @if (!string.IsNullOrEmpty(rank))
+            {
+                <span class="inline-block text-[10px] font-bold text-emerald-800 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200 mb-0.5">@rank</span>
+            }
+            <div class="font-bold text-slate-800 line-clamp-1" title="@name">@name</div>
+        </div>
+    };
+
+    private RenderFragment DeleteModal(DocumentRow target) => __builder =>
+    {
+        var shownNumber = DeleteShownNumber;
+        var executed = target.Status == "Executed";
+        var cascadeLabel = target.Type == "C11"
+            ? (!string.IsNullOrEmpty(target.AcquisitionOrderId) ? (isAr ? "سيتم أيضاً حذف أمر التحرك ووثيقة الخروج وإدخالات المخزون المرتبطة." : "L’O.M, le bon de sortie et les entrées en stock liés seront également supprimés.") : "")
+            : target.Type == "C7"
+                ? (!string.IsNullOrEmpty(target.Snapshot["maintenance_case_id"]) ? (isAr ? "سيتم أيضاً حذف وصل الإيداع وملف التصليح والوثائق المرتبطة." : "Le bon de dépôt, le dossier de réparation et ses pièces liées seront également supprimés.") : "")
+                : "";
+        const string field = "w-full rounded-xl border border-slate-300 px-3 py-2 text-sm";
+        <div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm" dir="@(isAr ? "rtl" : "ltr")">
+            <form @onsubmit="SubmitDeleteAsync" class="w-full max-w-md space-y-4 rounded-2xl border border-rose-200 bg-white p-6 shadow-2xl">
+                <div class="flex items-start gap-3">
+                    <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-100 text-rose-700">
+                        <Icon Name="AlertTriangle" Class="h-5 w-5" />
+                    </div>
+                    <div>
+                        <h3 class="text-base font-black text-slate-900">
+                            @(isAr ? $"حذف السند {target.Type} {shownNumber}" : $"Supprimer le {target.Type} {shownNumber}")
+                        </h3>
+                        <p class="mt-1 text-xs text-slate-600">
+                            @(target.Type == "C12" && executed
+                                ? (isAr
+                                    ? "سيتم إرجاع كل العتاد والمستهلكات المسجلة في هذا السند إلى المخزن (الحالة والموقع السابقين)، ثم حذف السند نهائياً."
+                                    : "Tout le matériel et les consommables de ce bon seront remis au magasin (état et emplacement d’avant), puis le bon sera supprimé définitivement.")
+                                : (cascadeLabel.Length > 0 ? cascadeLabel : (isAr ? "سيتم حذف السند نهائياً مع كل بياناته التابعة." : "Le document et toutes ses données dépendantes seront supprimés définitivement.")))
+                        </p>
+                        @if (target.SentAt is not null)
+                        {
+                            <p class="mt-2 rounded-lg bg-amber-50 px-2 py-1 text-xs font-bold text-amber-800">
+                                @(isAr ? "تنبيه: هذا السند مسجل كمرسل إلى المستلم." : "Attention : ce bon est enregistré comme envoyé au destinataire.")
+                            </p>
+                        }
+                        <p class="mt-2 text-[11px] text-slate-500">
+                            @(isAr ? "العملية لا رجعة فيها ويتم تسجيلها في سجل التدقيق." : "Action irréversible, enregistrée dans le journal d’audit.")
+                        </p>
+                    </div>
+                </div>
+
+                <label class="block text-xs font-bold text-slate-700">
+                    @if (isAr)
+                    {
+                        <text>اكتب رقم السند للتأكيد: <span class="font-mono text-rose-700" dir="ltr">@shownNumber</span></text>
+                    }
+                    else
+                    {
+                        <text>Tapez le numéro du bon pour confirmer : <span class="font-mono text-rose-700">@shownNumber</span></text>
+                    }
+                    <input required autofocus dir="ltr" @bind="deleteConfirmNumber" @bind:event="oninput"
+                           class="@($"{field} mt-1 font-mono")" placeholder="@shownNumber" />
+                </label>
+                <label class="block text-xs font-bold text-slate-700">
+                    @(isAr ? "سبب الحذف" : "Motif de la suppression")
+                    <textarea required minlength="5" rows="2" @bind="deleteReason" @bind:event="oninput"
+                              class="@($"{field} mt-1")" placeholder="@(isAr ? "مثال: خطأ في الإدخال" : "Ex. : erreur de saisie, bon établi en double…")"></textarea>
+                </label>
+                <label class="block text-xs font-bold text-slate-700">
+                    @(isAr ? "كلمة المرور الخاصة بك" : "Votre mot de passe")
+                    <input type="password" autocomplete="current-password" @bind="deletePassword" @bind:event="oninput" class="@($"{field} mt-1")" />
+                </label>
+
+                @if (deleteError.Length > 0)
+                {
+                    <div class="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-800">@deleteError</div>
+                }
+
+                <div class="flex justify-end gap-2 border-t border-slate-100 pt-4">
+                    <button type="button" @onclick="() => deleteTarget = null" disabled="@deleting"
+                            class="rounded-xl bg-slate-100 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-200">
+                        @(isAr ? "إلغاء" : "Annuler")
+                    </button>
+                    <button type="submit" disabled="@DeleteDisabled"
+                            class="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-black text-white hover:bg-rose-700 disabled:opacity-40">
+                        @if (deleting)
+                        {
+                            <Icon Name="RefreshCw" Class="h-4 w-4 animate-spin" />
+                        }
+                        else
+                        {
+                            <Icon Name="Trash2" Class="h-4 w-4" />
+                        }
+                        <span>@(target.Type == "C12" && executed ? (isAr ? "حذف وإرجاع إلى المخزن" : "Supprimer et remettre au magasin") : (isAr ? "حذف بالتتابع" : "Supprimer en cascade"))</span>
+                    </button>
+                </div>
+            </form>
+        </div>
+    };
+}

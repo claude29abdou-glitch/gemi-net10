@@ -1,0 +1,23 @@
+@{
+    var active = SortBy == Column;
+    var ariaSort = active ? (SortDirection == "asc" ? "ascending" : "descending") : "none";
+    var icon = !active ? "ArrowUpDown" : SortDirection == "asc" ? "ArrowUp" : "ArrowDown";
+}
+<th class="@Class" aria-sort="@ariaSort">
+    <button type="button" @onclick="() => OnSort.InvokeAsync(Column)"
+            class="inline-flex w-full items-center gap-1.5 rounded-md py-0.5 font-inherit hover:text-teal-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 @(Align == "center" ? "justify-center" : "justify-start")"
+            title="ترتيب حسب @Label">
+        <span>@Label</span>
+        <Icon Name="@icon" Class="@($"h-3.5 w-3.5 shrink-0 {(active ? "text-teal-700" : "text-slate-400")}")" />
+    </button>
+</th>
+
+@code {
+    [Parameter] public string Column { get; set; } = "";
+    [Parameter] public string Label { get; set; } = "";
+    [Parameter] public string? SortBy { get; set; }
+    [Parameter] public string SortDirection { get; set; } = "asc";
+    [Parameter] public EventCallback<string> OnSort { get; set; }
+    [Parameter] public string? Class { get; set; }
+    [Parameter] public string Align { get; set; } = "start";
+}

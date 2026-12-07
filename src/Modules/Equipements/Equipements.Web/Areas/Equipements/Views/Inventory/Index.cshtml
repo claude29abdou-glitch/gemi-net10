@@ -1,0 +1,8 @@
+@using GEMI.Modules.Equipements.Web.Components
+@{ ViewData["Title"] = (string)ViewBag.Category == "distributed"
+       ? L.Tr("Matériel & Consommables Distribués", "المواد والعتاد الموزع")
+       : L.Tr("Inventaire Magasin", "جرد المخزن"); }
+<component type="typeof(InventoryPage)" render-mode="ServerPrerendered"
+           param-Category="@((string)ViewBag.Category)"
+           param-Type="@((string)ViewBag.Type)"
+           param-Family="@((string)ViewBag.Family)" />

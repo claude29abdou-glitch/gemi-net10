@@ -1,0 +1,1028 @@
+@* Fiche C1 : identification, composition du lot, mouvements comptables et maintenance (ex-components/EquipmentDetailModal.jsx). *@
+@* Opérations sur les composants (modifier, ajouter, détacher, transférer, convertir, réintégrer) : EquipmentDetailModal.razor.cs. *@
+@using GEMI.Modules.Equipements.Core.Features.Registry
+@using GEMI.SharedKernel.Catalog
+@using Microsoft.JSInterop
+@inject IDispatcher Dispatcher
+@inject IJSRuntime JS
+
+@{
+    var eq = current;
+    var allComponents = eq.AllComponents.Count > 0 ? eq.AllComponents : eq.Components;
+    var activeComponents = allComponents.Where(c => c.IsInLot).ToList();
+    var detachedComponents = allComponents.Where(c => c.IsActive == false || c.Status is "Detached" or "ConvertedToAsset").ToList();
+    var metadata = EquipmentCatalog.ParseJsonObject(eq.MetadataJson);
+    var populated = EquipmentCatalog.MetadataFieldsFor(eq.CategoryCode, eq.CategoryMetadataSchema)
+        .Where(f => metadata.TryGetPropertyValue(f.Key, out var v) && v is not null && !string.IsNullOrWhiteSpace(EquipmentCatalog.MetadataText(v)))
+        .ToList();
+}
+<div class="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+    <div id="c1-print-area" class="bg-white rounded-2xl w-[75vw] max-w-[1100px] shadow-2xl border border-slate-300 my-auto overflow-hidden">
+        @* Printed header (the on-screen toolbar is hidden when printing) *@
+        <div class="c1-print-only mb-4 border-b-2 border-slate-900 pb-2 text-center">
+            <div class="text-[9pt] font-bold uppercase tracking-wider">
+                @L.Tr("École Supérieure de Guerre — Service des systèmes d’information", "المدرسة العليا الحربية — مصلحة منظومات الإعلام الآلي")
+            </div>
+            <div class="mt-1 text-[14pt] font-black">
+                @L.Tr("Fiche d’inventaire et de vie du matériel (C1)", "بطاقة تعريف وسجل حياة العتاد (C1)")
+            </div>
+            <div class="text-[9pt] text-slate-600">
+                @L.Tr("Imprimée le", "تاريخ الطباعة") @DateFormat.Date(DateTime.Now)
+            </div>
+        </div>
+        @* Header toolbar *@
+        <div class="bg-[#0f2744] text-white px-6 py-4 flex items-center justify-between no-print">
+            <div class="flex items-center space-x-3 space-x-reverse">
+                <div class="h-9 w-9 rounded-xl bg-emerald-600 flex items-center justify-center text-white">
+                    <Icon Name="Monitor" Class="h-5 w-5" />
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <h3 class="font-black text-sm text-white">@L.Tr("Fiche d’Inventaire et de Vie du Matériel (C1)", "بطاقة تعريف وسجل حياة العتاد (C1)")</h3>
+                        @if (detachedComponents.Count > 0)
+                        {
+                            <span class="px-2.5 py-0.5 rounded-full bg-amber-500/30 text-amber-200 border border-amber-400/60 text-[10px] font-black flex items-center gap-1 shadow-sm">
+                                <Icon Name="AlertTriangle" Class="h-3 w-3 text-amber-300 shrink-0" />
+                                <span>@(L.IsAr ? $"Lot منقوص ({activeComponents.Count}/{allComponents.Count} متبقي)" : $"Lot incomplet ({activeComponents.Count}/{allComponents.Count})")</span>
+                            </span>
+                        }
+                        else if (activeComponents.Count > 0)
+                        {
+                            <span class="px-2 py-0.5 rounded-full bg-teal-500/20 text-teal-300 border border-teal-400/40 text-[10px] font-bold">
+                                @(L.IsAr ? $"حزمة عتاد مركب (Lot · {activeComponents.Count} مكوّنات)" : $"Lot composite ({activeComponents.Count} composants)")
+                            </span>
+                        }
+                    </div>
+                    <p class="text-xs text-slate-300 font-mono">@eq.InventoryNumber</p>
+                </div>
+            </div>
+
+            <div class="flex items-center space-x-2 space-x-reverse">
+                @if (OnClone.HasDelegate)
+                {
+                    <button type="button" @onclick="CloneAsync"
+                            class="flex items-center space-x-1.5 space-x-reverse px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold transition-colors shadow-sm"
+                            title="@L.Tr("Dupliquer cet équipement", "إدخال عتاد جديد بنفس المواصفات الفنية")">
+                        <Icon Name="CopyPlus" Class="h-4 w-4" />
+                        <span>@L.Tr("Dupliquer", "إدخال عتاد مثيل")</span>
+                    </button>
+                }
+                <button type="button" @onclick="PrintAsync"
+                        class="flex items-center space-x-1.5 space-x-reverse px-3.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-white rounded-lg text-xs font-bold transition-colors">
+                    <Icon Name="Printer" Class="h-4 w-4 text-emerald-400" />
+                    <span>@L.Tr("Imprimer la fiche", "طباعة البطاقة")</span>
+                </button>
+                <button type="button" @onclick="OnClose" class="p-1.5 text-slate-300 hover:text-white rounded-lg hover:bg-slate-800 transition-colors">
+                    <Icon Name="X" Class="h-5 w-5" />
+                </button>
+            </div>
+        </div>
+
+        <div class="c1-print-body p-6 space-y-6 max-h-[80vh] overflow-y-auto">
+            @if (!string.IsNullOrEmpty(operationError))
+            {
+                @* Remplace l'alert() de la version React après un échec de suppression ou de réintégration. *@
+                <div class="p-3 rounded-xl text-xs font-bold bg-rose-50 text-rose-800 border border-rose-200 flex items-center justify-between gap-3 no-print" role="alert">
+                    <span>@operationError</span>
+                    <button type="button" @onclick="() => operationError = null" class="p-1 rounded-lg text-rose-500 hover:bg-rose-100"><Icon Name="X" Class="h-3.5 w-3.5" /></button>
+                </div>
+            }
+            @* Printable Asset Sticker Card *@
+            <div class="p-4 rounded-xl border-2 border-slate-800 bg-slate-50 flex items-center justify-between gap-4">
+                <div class="space-y-1">
+                    <span class="text-[10px] font-bold text-slate-500 uppercase tracking-widest block">
+                        @L.Tr("École Supérieure de Guerre — Fiche d’Inventaire", "المدرسة العليا الحربية — بطاقة جرد العتاد")
+                    </span>
+                    <div class="text-xl font-black font-mono text-emerald-800 tracking-wider">@eq.InventoryNumber</div>
+                    <p class="text-xs font-bold text-slate-800">@eq.Designation</p>
+                    <p class="text-[11px] font-mono text-slate-600">
+                        @if (!string.IsNullOrEmpty(eq.SerialNumber) || activeComponents.Count == 0)
+                        {
+                            @($"S/N: {EquipmentView.First(eq.SerialNumber) ?? L.Tr("Non disponible", "غير متوفر")}")
+                        }
+                        else
+                        {
+                            @(L.IsAr ? $"حزمة مركبة — الأرقام التسلسلية على المكوّنات ({activeComponents.Count})" : $"Lot composite — N° de série portés par les composants ({activeComponents.Count})")
+                        }
+                        @if (!string.IsNullOrEmpty(eq.Brand) || !string.IsNullOrEmpty(eq.Model))
+                        {
+                            @($" | {eq.Brand} {eq.Model}")
+                        }
+                    </p>
+                </div>
+
+                <div class="flex flex-col items-center justify-center p-3 bg-white rounded-xl border border-slate-300 text-center font-mono">
+                    <Icon Name="QrCode" Class="h-12 w-12 text-slate-800" />
+                    <span class="text-[9px] text-slate-500 mt-1 font-bold">C1 ASSET TAG</span>
+                </div>
+            </div>
+
+            @* PARENT LOT ORIGIN BANNER IF EXTRACTED / DETACHED *@
+            @if (!string.IsNullOrEmpty(eq.ParentLotNumber))
+            {
+                <div class="p-3.5 rounded-xl bg-blue-50 border-2 border-blue-300 flex items-center justify-between gap-3 text-xs shadow-xs flex-wrap">
+                    <div class="flex items-center gap-3">
+                        <div class="h-9 w-9 rounded-xl bg-blue-700 text-white flex items-center justify-center font-bold shrink-0 shadow-xs">
+                            <Icon Name="Cpu" Class="h-5 w-5" />
+                        </div>
+                        <div>
+                            <div class="font-black text-blue-950 flex items-center gap-2 flex-wrap">
+                                <span class="text-sm">@L.Tr("Origine : Extrait de la composition du lot", "أصل العتاد: مقتطع / مستخرج من الحزمة المركبة (Lot)")</span>
+                                <span class="font-mono text-xs px-2.5 py-0.5 rounded-lg bg-blue-200/90 text-blue-950 font-black border border-blue-300" dir="ltr">@eq.ParentLotNumber</span>
+                            </div>
+                            <p class="text-[11px] text-blue-800 mt-0.5 font-medium">
+                                @(L.IsAr
+                                    ? $"تم نزع وتوزيع هذا الجهاز بشكل مستقل مع الاحتفاظ الدائم بسجل نسبه للحزمة الأصلية «{eq.ParentLotNumber}» لضمان التتبع المحاسبي الكامل."
+                                    : $"Cet équipement a été extrait et géré de manière autonome tout en conservant la traçabilité permanente de son lot d’origine «{eq.ParentLotNumber}».")
+                            </p>
+                        </div>
+                    </div>
+                    @if (eq.LogisticState == "InStock")
+                    {
+                        if (CanManage)
+                        {
+                            <button type="button" @onclick="ReintegrateStandaloneAsync" disabled="@actionSubmitting"
+                                    class="px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-black flex items-center gap-1.5 shadow-sm transition-all shrink-0 cursor-pointer no-print">
+                                <Icon Name="RefreshCw" Class="@($"h-3.5 w-3.5 {(actionSubmitting ? "animate-spin" : "")}")" />
+                                <span>@(L.IsAr ? $"إعادة لم الشمل للحزمة ({eq.ParentLotNumber})" : $"Réintégrer au Lot ({eq.ParentLotNumber})")</span>
+                            </button>
+                        }
+                    }
+                    else
+                    {
+                        <div class="text-[11px] font-bold text-amber-900 bg-amber-100 border border-amber-300 px-3 py-1.5 rounded-xl shrink-0 flex items-center gap-1.5">
+                            <Icon Name="AlertTriangle" Class="h-3.5 w-3.5 text-amber-700 shrink-0" />
+                            <span>
+                                @(L.IsAr
+                                    ? $"موزع حالياً في الخدمة. عند استرجاعه للمخزن بسند C12، يمكن إعادة لم شمله وضمه إلى الحزمة ({eq.ParentLotNumber})"
+                                    : "Actuellement en service. Après retour au magasin par bon C12, il pourra être réuni à son lot d'origine.")
+                            </span>
+                        </div>
+                    }
+                </div>
+            }
+
+            @* Details Grid *@
+            <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
+                <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                    <span class="text-slate-500 font-bold block mb-1">@L.Tr("Catégorie", "الصنف")</span>
+                    <span class="font-bold text-slate-900">@CategoryLabel(eq)</span>
+                </div>
+                @if (!string.IsNullOrEmpty(eq.ParentLotNumber))
+                {
+                    <div class="p-3 rounded-xl bg-blue-50/80 border border-blue-200">
+                        <span class="text-blue-700 font-bold block mb-1">@L.Tr("Lot d’origine", "الحزمة الأصلية (Lot)")</span>
+                        <span class="font-mono font-black text-blue-950" dir="ltr">@eq.ParentLotNumber</span>
+                    </div>
+                }
+                <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                    <span class="text-slate-500 font-bold block mb-1">@L.Tr("État technique", "الحالة التقنية")</span>
+                    <StateBadge Kind="technical" State="@eq.TechnicalState" />
+                </div>
+                <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                    <span class="text-slate-500 font-bold block mb-1">@L.Tr("Situation logistique", "الوضعية اللوجستية")</span>
+                    <StateBadge Kind="logistic" State="@eq.LogisticState" />
+                </div>
+                <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                    <span class="text-slate-500 font-bold block mb-1">@L.Tr("Unité comptable", "الوحدة المحاسبية")</span>
+                    <span class="font-bold text-slate-900">@(!L.IsAr && !string.IsNullOrEmpty(eq.AccountingUnitNameFr) ? eq.AccountingUnitNameFr : EquipmentView.First(eq.AccountingUnitName) ?? "—")</span>
+                </div>
+                <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                    <span class="text-slate-500 font-bold block mb-1">@L.Tr("Unité détentrice", "الوحدة الحائزة")</span>
+                    <span class="font-bold text-slate-900">@(!L.IsAr && !string.IsNullOrEmpty(eq.CustodianUnitNameFr) ? eq.CustodianUnitNameFr : EquipmentView.First(eq.CustodianUnitName) ?? "—")</span>
+                </div>
+                <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                    <span class="text-slate-500 font-bold block mb-1">@L.Tr("Emplacement", "مكان التواجد")</span>
+                    <span class="font-bold text-slate-900">@WarehouseLabel(eq)</span>
+                </div>
+            </div>
+
+            @if (populated.Count > 0)
+            {
+                <div class="rounded-2xl border border-cyan-200 bg-cyan-50/60 p-4">
+                    <h4 class="mb-3 text-xs font-black text-cyan-950">@L.Tr("Caractéristiques techniques de la catégorie", "الخصائص التقنية الخاصة بالصنف")</h4>
+                    <div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                        @foreach (var item in populated)
+                        {
+                            <div @key="item.Key" class="rounded-xl border border-cyan-100 bg-white p-2.5 text-xs">
+                                <span class="block text-[10px] font-bold text-slate-500">@(L.IsAr ? item.LabelAr : EquipmentView.First(item.LabelFr, item.LabelAr))</span>
+                                <strong class="text-slate-900">@EquipmentCatalog.MetadataText(metadata[item.Key])@(string.IsNullOrEmpty(item.Unit) ? "" : $" {item.Unit}")</strong>
+                            </div>
+                        }
+                    </div>
+                </div>
+            }
+
+            @* ACTIVE COMPONENTS SECTION *@
+            <div class="rounded-2xl border-2 border-teal-200 bg-teal-50/60 p-4">
+                @if (detachedComponents.Count > 0)
+                {
+                    <div class="mb-3.5 p-3 bg-amber-100 border border-amber-300 rounded-xl text-xs text-amber-950 flex items-center justify-between gap-3 flex-wrap">
+                        <div class="flex items-center gap-2">
+                            <Icon Name="AlertTriangle" Class="h-4 w-4 text-amber-700 shrink-0" />
+                            <div>
+                                <span class="font-bold text-amber-900">@L.Tr("Lot de matériel incomplet", "حزمة عتاد منقوصة (Lot Incomplet)")</span>
+                                <p class="text-[11px] text-amber-800 mt-0.5">
+                                    @(L.IsAr
+                                        ? $"تم اقتطاع {detachedComponents.Count} مكوّن من هذه الحزمة ({string.Join("، ", detachedComponents.Select(c => c.Designation))}). راجع جدول المكوّنات المقتطعة بالأسفل."
+                                        : $"{detachedComponents.Count} composant(s) ont été détachés de ce lot ({string.Join(", ", detachedComponents.Select(c => c.Designation))}). Consultez l'historique ci-dessous.")
+                                </p>
+                            </div>
+                        </div>
+                        <span class="text-[11px] font-mono font-bold bg-amber-200 text-amber-950 px-2.5 py-1 rounded-lg border border-amber-400">
+                            @activeComponents.Count / @allComponents.Count @L.Tr("restants", "متبقي")
+                        </span>
+                    </div>
+                }
+                <div class="mb-3 flex items-center justify-between gap-3 flex-wrap">
+                    <div>
+                        <h4 class="flex items-center gap-2 text-sm font-black text-slate-950">
+                            <Icon Name="Cpu" Class="h-4 w-4 text-teal-700" />
+                            @L.Tr("Composants suivis dans ce lot (Composition)", "مكوّنات الحزمة المتتبعة داخل هذا العتاد (Lot Constituents)")
+                        </h4>
+                        <p class="text-[11px] text-slate-600 mt-0.5">
+                            @L.Tr("Chaque élément possède son propre N° d’inventaire et N° de série. Ils figurent en détail sur le C12 avec possibilité de détacher, transférer ou modifier.",
+                                  "لكل عنصر رقم جرد ورقم تسلسلي خاص به. تظهر تفصيلياً في سند C12، مع إمكانية تعديل، تبديل، اقتطاع أو حذف أي عنصر.")
+                        </p>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        @if (CanManage)
+                        {
+                            <button type="button" @onclick="OpenAddComponentModalAsync"
+                                    class="px-3 py-1.5 bg-teal-700 hover:bg-teal-800 text-white rounded-xl text-xs font-black flex items-center gap-1.5 shadow-xs transition-colors no-print">
+                                <Icon Name="Plus" Class="h-3.5 w-3.5" />
+                                <span>@L.Tr("Ajouter un composant", "إضافة مكوّن جديد")</span>
+                            </button>
+                        }
+                        <span class="rounded-full bg-teal-800 px-3 py-1 text-xs font-black text-white">
+                            @(L.IsAr ? $"{activeComponents.Count} مكوّن نشط" : $"{activeComponents.Count} composant(s)")
+                        </span>
+                    </div>
+                </div>
+
+                @if (activeComponents.Count == 0)
+                {
+                    <p class="rounded-xl border-2 border-dashed border-teal-300 bg-white p-6 text-center text-xs font-bold text-slate-600">
+                        @L.Tr("Aucun composant interne enregistré pour cet équipement actuellement.", "لا توجد مكوّنات داخلية مسجلة لهذا العتاد حالياً.")
+                    </p>
+                }
+                else
+                {
+                    <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                        @foreach (var component in activeComponents)
+                        {
+                            var wasTransferred = !string.IsNullOrEmpty(component.ParentLotNumber) && component.ParentLotNumber != eq.InventoryNumber;
+                            var compInv = EquipmentView.First(component.InventoryNumber) ?? $"{eq.InventoryNumber}/{(component.SortOrder is > 0 ? component.SortOrder.Value : 1).ToString().PadLeft(2, '0')}";
+                            var parentLot = EquipmentView.First(component.ParentLotNumber) ?? eq.InventoryNumber;
+                            var compDesignation = L.IsAr ? component.Designation : EquipmentCatalog.ComponentTypeLabel(component.ComponentType, "fr");
+                            var compCatName = ComponentCategory(component);
+                            <div @key="component.Id" class="rounded-xl border-2 border-slate-300 bg-white p-3.5 text-xs shadow-sm flex flex-col justify-between space-y-3">
+                                <div>
+                                    <div class="flex items-center justify-between gap-1 mb-1">
+                                        <strong class="text-sm font-black text-slate-950 truncate">@compDesignation</strong>
+                                        <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 shrink-0 border border-emerald-200">@L.Tr("Dans le lot", "بالحزمة")</span>
+                                    </div>
+                                    <span class="block font-bold text-slate-600 truncate text-[11px]">
+                                        @(EquipmentView.First(string.Join(' ', new[] { component.Brand, component.Model }.Where(v => !string.IsNullOrEmpty(v)))) ?? L.Tr("Sans marque ni modèle", "بدون علامة أو نموذج"))
+                                    </span>
+
+                                    @* Component's Own Category *@
+                                    <div class="mt-2 flex items-center justify-between gap-1 text-[11px] bg-slate-100 px-2.5 py-1 rounded-lg border border-slate-200">
+                                        <span class="text-slate-600 font-sans font-bold text-[10px] flex items-center gap-1">
+                                            <Icon Name="Tag" Class="h-3 w-3 text-slate-500" />
+                                            @L.Tr("Catégorie :", "صنف المكوّن:")
+                                        </span>
+                                        <span class="font-bold text-slate-900 truncate" title="@compCatName">@compCatName</span>
+                                    </div>
+
+                                    @* Distinct Inventory Number *@
+                                    <div class="mt-1.5 flex items-center justify-between gap-1 text-[11px] font-mono bg-blue-50 px-2.5 py-1 rounded-lg border border-blue-200">
+                                        <span class="text-blue-700 font-sans font-bold text-[10px]">@L.Tr("N° Inventaire Propre :", "رقم الجرد الخاص:")</span>
+                                        <span class="font-black text-blue-950 font-mono" dir="ltr">@compInv</span>
+                                    </div>
+
+                                    @* Lot Connection Indicator - Always shown *@
+                                    <div class="mt-1.5 flex items-center justify-between gap-1 text-[11px] bg-amber-50 px-2.5 py-1 rounded-lg border border-amber-200">
+                                        <span class="text-amber-800 font-sans font-bold text-[10px] flex items-center gap-1">
+                                            <Icon Name="Layers" Class="h-3 w-3 text-amber-700" />
+                                            @L.Tr("Affiliation au Lot :", "صلة العتاد بالحزمة (Lot):")
+                                        </span>
+                                        <span class="font-black text-amber-950 font-mono" dir="ltr">Lot @parentLot</span>
+                                    </div>
+
+                                    @* Serial Number, or quantity for counted accessories (cables...) *@
+                                    <div class="mt-1.5 flex items-center justify-between gap-1 text-[11px] font-mono bg-slate-900 text-white px-2.5 py-1 rounded-lg">
+                                        @if (string.IsNullOrEmpty(component.SerialNumber) && EquipmentCatalog.IsSerialLessComponentType(component.ComponentType))
+                                        {
+                                            <span class="text-slate-400 font-sans font-bold text-[10px]">@L.Tr("Quantité :", "الكمية:")</span>
+                                            <span class="font-black font-mono" dir="ltr">× @(component.Quantity is > 0 ? component.Quantity : 1)</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="text-slate-400 font-sans font-bold text-[10px]">S/N:</span>
+                                            <span class="font-black font-mono truncate" dir="ltr">@(EquipmentView.First(component.SerialNumber) ?? L.Tr("Non disponible", "غير متوفر"))</span>
+                                        }
+                                    </div>
+
+                                    @if (wasTransferred)
+                                    {
+                                        <span class="mt-1.5 block text-[10px] text-purple-700 font-bold bg-purple-50 px-2 py-0.5 rounded border border-purple-200 truncate">
+                                            @(L.IsAr ? $"ملاحظة: نُقل سابقاً من الحزمة الأصلية {component.ParentLotNumber}" : $"Note : Transféré précédemment du lot d’origine {component.ParentLotNumber}")
+                                        </span>
+                                    }
+                                    @if (!string.IsNullOrEmpty(component.Notes))
+                                    {
+                                        <p class="mt-1 text-[10px] text-slate-500 italic truncate" title="@component.Notes">@component.Notes</p>
+                                    }
+                                </div>
+
+                                @if (CanManage)
+                                {
+                                    <div class="pt-2 border-t border-slate-100 flex items-center justify-between gap-1 flex-wrap no-print">
+                                        <button type="button" @onclick="() => OpenEditComponentModal(component)"
+                                                class="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg text-[10px] font-bold flex items-center gap-1 transition-colors"
+                                                title="@L.Tr("Modifier ou remplacer ce composant", "تعديل أو تبديل بيانات المكوّن")">
+                                            <Icon Name="Edit3" Class="h-3 w-3 text-slate-600" />
+                                            <span>@L.Tr("Modifier", "تعديل / تبديل")</span>
+                                        </button>
+                                        <button type="button" @onclick="() => OpenActionModal(component)"
+                                                class="px-2 py-1 bg-teal-50 hover:bg-teal-100 text-teal-800 rounded-lg text-[10px] font-bold border border-teal-200 flex items-center gap-1 transition-colors"
+                                                title="@L.Tr("Détacher ou transférer ce composant", "اقتطاع للمخزن أو نقل لعتاد آخر أو تحويل لعتاد مستقل")">
+                                            <Icon Name="ArrowRightLeft" Class="h-3 w-3" />
+                                            <span>@L.Tr("Détacher / Transférer", "اقتطاع / نقل")</span>
+                                        </button>
+                                        <button type="button" @onclick="() => DeleteComponentAsync(component)"
+                                                class="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+                                                title="@L.Tr("Supprimer le composant", "حذف المكوّن من الحزمة")">
+                                            <Icon Name="Trash2" Class="h-3.5 w-3.5" />
+                                        </button>
+                                    </div>
+                                }
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+
+            @* DETACHED / TRANSFERRED COMPONENTS HISTORY *@
+            @if (detachedComponents.Count > 0)
+            {
+                <div class="rounded-2xl border border-amber-200 bg-amber-50/50 p-4">
+                    <div class="mb-2 flex items-center justify-between">
+                        <h4 class="text-xs font-black text-amber-950 flex items-center gap-1.5">
+                            <Icon Name="History" Class="h-4 w-4 text-amber-700" />
+                            @(L.IsAr ? $"سجل المكوّنات المقتطعة والمنقولة سابقاً من هذه الحزمة ({detachedComponents.Count})" : $"Historique des composants détachés ou transférés ({detachedComponents.Count})")
+                        </h4>
+                    </div>
+                    <div class="divide-y divide-amber-200/60 bg-white rounded-xl border border-amber-200 overflow-hidden text-xs">
+                        @foreach (var comp in detachedComponents)
+                        {
+                            <div @key="comp.Id" class="p-3 flex items-center justify-between gap-3 flex-wrap">
+                                <div>
+                                    <div class="flex items-center gap-2 flex-wrap">
+                                        <span class="font-bold text-slate-800">@comp.Designation</span>
+                                        @if (!string.IsNullOrEmpty(comp.InventoryNumber))
+                                        {
+                                            <span class="font-mono text-blue-700 text-[10px] bg-blue-50 px-2 py-0.5 rounded border border-blue-200" dir="ltr">@comp.InventoryNumber</span>
+                                        }
+                                        <span class="font-mono text-slate-500 text-[11px]" dir="ltr">@(string.IsNullOrEmpty(comp.SerialNumber) ? "" : $"S/N: {comp.SerialNumber}")</span>
+                                        @if (comp.Status == "ConvertedToAsset")
+                                        {
+                                            if (comp.StandaloneLogisticState == "InService")
+                                            {
+                                                <span class="text-[10px] px-2 py-0.5 rounded font-black bg-purple-100 text-purple-900 border border-purple-300">@L.Tr("Équipement autonome en service", "عتاد مستقل موزع حالياً بالخدمة (C12)")</span>
+                                            }
+                                            else
+                                            {
+                                                <span class="text-[10px] px-2 py-0.5 rounded font-black bg-emerald-100 text-emerald-900 border border-emerald-300">@L.Tr("En stock magasin (Prêt à réintégrer)", "عتاد مستقل متوفر بالمخزن (جاهز للضم)")</span>
+                                            }
+                                        }
+                                        else
+                                        {
+                                            <span class="text-[10px] px-2 py-0.5 rounded font-black bg-amber-100 text-amber-900 border border-amber-300">@L.Tr("Détaché en stock magasin", "مقتطع كقطعة غيار بالمخزن")</span>
+                                        }
+                                        <span class="text-[10px] px-2 py-0.5 rounded font-bold bg-blue-100 text-blue-800 border border-blue-200">
+                                            @(L.IsAr ? $"أصل: Lot {EquipmentView.First(comp.ParentLotNumber) ?? eq.InventoryNumber}" : $"Origine : Lot {EquipmentView.First(comp.ParentLotNumber) ?? eq.InventoryNumber}")
+                                        </span>
+                                    </div>
+                                    @if (!string.IsNullOrEmpty(comp.SourceNotes))
+                                    {
+                                        <p class="text-[11px] text-slate-600 mt-0.5">@comp.SourceNotes</p>
+                                    }
+                                </div>
+                                <div class="flex items-center gap-2">
+                                    @if (comp.Status == "ConvertedToAsset" && comp.StandaloneLogisticState == "InService")
+                                    {
+                                        <span class="px-2.5 py-1 bg-slate-100 text-slate-500 rounded-lg text-[11px] font-bold border border-slate-200 flex items-center gap-1"
+                                              title="@L.Tr("Équipement en service. Retournez-le en magasin par bon C12 avant réintégration.", "هذا العتاد موزع حالياً. يجب إرجاعه للمخزن بسند استرجاع C12 لإعادة لم شمله بالحزمة")">
+                                            <Icon Name="AlertTriangle" Class="h-3 w-3 text-amber-500" />
+                                            <span>@L.Tr("Retour magasin requis", "يُضم بعد استرجاعه للمخزن")</span>
+                                        </span>
+                                    }
+                                    else if (CanManage)
+                                    {
+                                        <button type="button" @onclick="() => ReintegrateAsync(comp)" disabled="@actionSubmitting"
+                                                class="px-2.5 py-1 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-[11px] font-black border border-emerald-800 flex items-center gap-1 transition-colors shadow-2xs cursor-pointer no-print"
+                                                title="@L.Tr("Réintégrer ce composant dans ce lot", "إعادة لم الشمل وضم هذا المكوّن إلى هذه الحزمة الأصلية")">
+                                            <Icon Name="RefreshCw" Class="@($"h-3 w-3 {(actionSubmitting ? "animate-spin" : "")}")" />
+                                            <span>@L.Tr("Réintégrer au Lot", "إعادة لم الشمل للحزمة")</span>
+                                        </button>
+                                    }
+                                    @if (CanManage && comp.Status != "ConvertedToAsset")
+                                    {
+                                        <button type="button" @onclick="() => OpenActionModal(comp)"
+                                                class="px-2.5 py-1 bg-teal-50 hover:bg-teal-100 text-teal-800 rounded-lg text-[11px] font-bold border border-teal-200 flex items-center gap-1 transition-colors shadow-2xs no-print"
+                                                title="@L.Tr("Convertir en équipement autonome et distribuer", "تحويل هذا المكوّن المقتطع إلى عتاد مستقل لتوزيعه بسند C12")">
+                                            <Icon Name="Plus" Class="h-3.5 w-3.5" />
+                                            <span>@L.Tr("Convertir en équipement", "تحويل لعتاد مستقل وتوزيعه")</span>
+                                        </button>
+                                    }
+                                    @if (comp.DetachedAt is not null)
+                                    {
+                                        <span class="text-[10px] text-slate-400 font-mono">@DateFormat.Date(comp.DetachedAt)</span>
+                                    }
+                                </div>
+                            </div>
+                        }
+                    </div>
+                </div>
+            }
+
+            @* Tabs for Timeline vs Maintenance *@
+            <div class="border-b border-slate-200 flex items-center space-x-4 space-x-reverse text-xs font-bold no-print">
+                <button type="button" @onclick="@(() => activeTab = "movements")"
+                        class="@($"pb-2.5 flex items-center space-x-1.5 space-x-reverse border-b-2 transition-colors {(activeTab == "movements" ? "border-emerald-600 text-emerald-700" : "border-transparent text-slate-500 hover:text-slate-800")}")">
+                    <Icon Name="History" Class="h-4 w-4" />
+                    <span>@(L.IsAr ? $"سجل الحركات المحاسبية ({history.Movements.Count})" : $"Mouvements comptables ({history.Movements.Count})")</span>
+                </button>
+                <button type="button" @onclick="@(() => activeTab = "maintenance")"
+                        class="@($"pb-2.5 flex items-center space-x-1.5 space-x-reverse border-b-2 transition-colors {(activeTab == "maintenance" ? "border-emerald-600 text-emerald-700" : "border-transparent text-slate-500 hover:text-slate-800")}")">
+                    <Icon Name="Wrench" Class="h-4 w-4" />
+                    <span>@(L.IsAr ? $"سجل بطاقات الصيانة والتدخل ({history.Interventions.Count})" : $"Interventions de maintenance ({history.Interventions.Count})")</span>
+                </button>
+            </div>
+
+            @* TAB 1: Movements Timeline *@
+            @if (activeTab == "movements")
+            {
+                <div class="space-y-3">
+                    @if (loading)
+                    {
+                        <p class="text-center py-4 text-xs text-slate-400">جاري تحميل السجل...</p>
+                    }
+                    else if (history.Movements.Count == 0)
+                    {
+                        <div class="p-4 rounded-xl bg-slate-50 text-center text-xs text-slate-500">الحركة الأولية: تم تسجيل الدخول الخارجي للمؤسسة بسند C11.</div>
+                    }
+                    else
+                    {
+                        <div class="space-y-3 relative before:absolute before:inset-0 before:right-3.5 before:w-0.5 before:bg-slate-200">
+                            @for (var i = 0; i < history.Movements.Count; i++)
+                            {
+                                var m = history.Movements[i];
+                                <div class="relative flex items-start space-x-3 space-x-reverse text-xs">
+                                    <div class="h-7 w-7 rounded-full bg-emerald-600 text-white flex items-center justify-center flex-shrink-0 z-10 font-mono text-[10px] font-bold">@(i + 1)</div>
+                                    <div class="flex-1 bg-slate-50 p-3 rounded-xl border border-slate-200">
+                                        <div class="flex items-center justify-between font-bold">
+                                            <span class="text-emerald-800 font-mono">@m.DocumentType · @DocumentDisplay.FormatNumber(m.DocumentNumber)</span>
+                                            <span class="text-[11px] text-slate-400 font-mono">@DateFormat.Date(m.OccurredAt)</span>
+                                        </div>
+                                        <p class="text-slate-700 mt-1 font-medium">@m.MovementType</p>
+                                        <p class="text-[10px] text-slate-500 mt-0.5">الأثر المحاسبي: @m.Impacts</p>
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+
+            @* TAB 2: Maintenance Interventions *@
+            @if (activeTab == "maintenance")
+            {
+                <div class="space-y-3">
+                    @if (loading)
+                    {
+                        <p class="text-center py-4 text-xs text-slate-400">جاري تحميل بطاقات الصيانة...</p>
+                    }
+                    else if (history.Interventions.Count == 0)
+                    {
+                        <div class="p-6 rounded-xl bg-slate-50 text-center text-xs text-slate-500 border border-slate-200">لا توجد تدخلات صيانة مسجلة لهذا الجهاز حتى الآن.</div>
+                    }
+                    else
+                    {
+                        <div class="space-y-3">
+                            @foreach (var it in history.Interventions)
+                            {
+                                <div @key="it.Id" class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-2">
+                                    <div class="flex items-center justify-between font-bold">
+                                        <span class="text-slate-800 flex items-center space-x-1.5 space-x-reverse">
+                                            <Icon Name="Wrench" Class="h-3.5 w-3.5 text-amber-600" />
+                                            <span>@it.FaultDescription</span>
+                                        </span>
+                                        <span class="text-slate-400 font-mono text-[11px]">@DateFormat.Date(it.CompletedAt ?? it.CreatedAt)</span>
+                                    </div>
+                                    @if (!string.IsNullOrEmpty(it.WorkPerformed))
+                                    {
+                                        <p class="text-slate-600"><b class="text-slate-700">الأشغال المنجزة:</b> @it.WorkPerformed</p>
+                                    }
+                                    @if (!string.IsNullOrEmpty(it.PartsReplaced))
+                                    {
+                                        <p class="text-slate-600"><b class="text-slate-700">القطع المستبدلة:</b> @it.PartsReplaced</p>
+                                    }
+                                    <div class="flex items-center justify-between text-[11px] text-slate-500 pt-1 border-t border-slate-200">
+                                        <span>الفني: @(EquipmentView.First(it.TechnicianName) ?? "ورشة الصيانة")</span>
+                                        <span class="text-emerald-700 font-bold">الحالة: @it.ResultStatus</span>
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+@* COMPONENT ACTION MODAL (DETACH / TRANSFER / CONVERT) *@
+@if (actionComponent is not null)
+{
+    <div class="fixed inset-0 z-60 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3">
+        <div class="bg-white rounded-2xl w-full max-w-lg shadow-2xl border border-slate-300 overflow-hidden">
+            <div class="bg-teal-900 text-white px-5 py-3.5 flex items-center justify-between">
+                <h4 class="font-black text-sm flex items-center gap-2 text-white">
+                    <Icon Name="ArrowRightLeft" Class="h-4 w-4" />
+                    @(L.IsAr ? $"اقتطاع أو نقل المكوّن: {actionComponent.Designation}" : $"Détacher ou Transférer le Composant : {actionComponent.Designation}")
+                </h4>
+                <button type="button" @onclick="() => actionComponent = null" class="p-1 rounded-lg text-teal-200 hover:text-white hover:bg-teal-800">
+                    <Icon Name="X" Class="h-4 w-4" />
+                </button>
+            </div>
+
+            <form @onsubmit="SubmitComponentActionAsync" class="p-5 space-y-4 text-xs">
+                <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+                    <div class="flex justify-between">
+                        <span class="font-bold text-slate-500">@L.Tr("Composant :", "المكوّن:")</span>
+                        <span class="font-black text-slate-900">@actionComponent.Designation</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="font-bold text-slate-500">@L.Tr("N° Série :", "الرقم التسلسلي:")</span>
+                        <span class="font-mono font-bold text-slate-800" dir="ltr">@(EquipmentView.First(actionComponent.SerialNumber) ?? L.Tr("Aucun", "بدون"))</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="font-bold text-slate-500">@L.Tr("Lot Actuel :", "الحزمة الحالية:")</span>
+                        <span class="font-mono font-bold text-blue-800" dir="ltr">@current.InventoryNumber</span>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block font-black text-slate-800 mb-1.5">@L.Tr("Type d’opération :", "اختر نوع العملية:")</label>
+                    <div class="grid grid-cols-3 gap-2">
+                        <button type="button" @onclick="@(() => actionType = "convert")"
+                                class="@($"p-2.5 rounded-xl border text-center font-bold transition-all {(actionType == "convert" ? "bg-teal-50 border-teal-600 text-teal-900 ring-2 ring-teal-200" : "border-slate-200 text-slate-600 hover:bg-slate-50")}")">
+                            <div class="font-black">@L.Tr("Équipement Autonome", "تحويل لعتاد مستقل")</div>
+                            <div class="text-[10px] text-slate-500 mt-0.5">@L.Tr("N° inv propre pour distribution", "برقم جرد خاص لتوزيعه لوحده")</div>
+                        </button>
+                        <button type="button" @onclick="@(() => actionType = "transfer")"
+                                class="@($"p-2.5 rounded-xl border text-center font-bold transition-all {(actionType == "transfer" ? "bg-blue-50 border-blue-600 text-blue-900 ring-2 ring-blue-200" : "border-slate-200 text-slate-600 hover:bg-slate-50")}")">
+                            <div class="font-black">@L.Tr("Transférer vers un PC", "نقل إلى عتاد آخر")</div>
+                            <div class="text-[10px] text-slate-500 mt-0.5">@L.Tr("Associer à un autre lot", "ضمه لحاسوب أو حزمة أخرى")</div>
+                        </button>
+                        <button type="button" @onclick="@(() => actionType = "detach")"
+                                class="@($"p-2.5 rounded-xl border text-center font-bold transition-all {(actionType == "detach" ? "bg-amber-50 border-amber-600 text-amber-900 ring-2 ring-amber-200" : "border-slate-200 text-slate-600 hover:bg-slate-50")}")">
+                            <div class="font-black">@L.Tr("Détacher en Stock", "فصل وإبقاء بالمخزن")</div>
+                            <div class="text-[10px] text-slate-500 mt-0.5">@L.Tr("Pièce de rechange en magasin", "قطعة غيار أو رصيد متبقٍ")</div>
+                        </button>
+                    </div>
+                </div>
+
+                @if (actionType == "convert")
+                {
+                    <div class="space-y-3">
+                        <div>
+                            <label class="block font-bold text-slate-700 mb-1">@L.Tr("Catégorie du nouvel équipement :", "صنف العتاد المستقل الجديد:")</label>
+                            <select @bind="actionCategoryId" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white">
+                                <option value="">@L.Tr("— Choisir la catégorie —", "— اختر الصنف —")</option>
+                                <CategoryOptions Categories="Categories" IsConsumable="false" />
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block font-bold text-slate-700 mb-1">
+                                @L.Tr("N° Inventaire du nouvel équipement :", "رقم جرد العتاد الجديد المستقل:") <span class="text-rose-500">*</span>
+                            </label>
+                            <input type="text" required @bind="customInvNumber" @bind:event="oninput"
+                                   class="w-full px-3 py-2 rounded-xl border-2 border-teal-300 font-mono text-xs font-bold text-slate-900 outline-none focus:border-teal-600"
+                                   placeholder="2026/042-ECR..." dir="ltr" />
+                            <p class="text-[10px] text-slate-500 mt-1">
+                                @L.Tr("Ce composant (ex. écran) deviendra un équipement autonome en stock, distribuable via C12 seul ou avec d’autres matériels.",
+                                      "سيصبح هذا المكوّن (مثل الشاشة) جهازاً مستقلاً مسجلاً في المخزن، يمكن إدراجه في سند C12 بمفرده أو مع أي عتاد آخر.")
+                            </p>
+                        </div>
+                    </div>
+                }
+
+                @if (actionType == "transfer")
+                {
+                    <div>
+                        <label class="block font-bold text-slate-700 mb-1">
+                            @L.Tr("Sélectionner l’équipement cible pour intégrer ce composant :", "اختر العتاد المستهدف لضم هذا المكوّن إليه:") <span class="text-rose-500">*</span>
+                        </label>
+                        <select required @bind="targetEqId" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold">
+                            <option value="">@L.Tr("— Sélectionner l’équipement cible —", "— اختر العتاد المستهدف —")</option>
+                            @foreach (var other in otherEquipment)
+                            {
+                                <option @key="other.Id" value="@other.Id">@other.InventoryNumber — @other.Designation (@(EquipmentView.First(other.CustodianUnitName) ?? "المخزن"))</option>
+                            }
+                        </select>
+                        <p class="text-[10px] text-slate-500 mt-1">
+                            @L.Tr("Le composant sera transféré vers le lot cible tout en préservant l’historique complet et l’affiliation d’origine.",
+                                  "سينتقل المكوّن إلى الحزمة المستهدفة مع الاحتفاظ بكامل سجل التتبع ورقم الحزمة الأصلية.")
+                        </p>
+                    </div>
+                }
+
+                <div>
+                    <label class="block font-bold text-slate-700 mb-1">@L.Tr("Motif ou observation de l’opération :", "سبب أو ملاحظة العملية:")</label>
+                    <input type="text" @bind="actionReason" @bind:event="oninput"
+                           placeholder="@L.Tr("Ex : Détachement de l’écran pour distribution individuelle ou remplacement...", "مثال: اقتطاع الشاشة لتوزيعها لمكتب آخر أو استبدال شاشة تالفة...")"
+                           class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs" />
+                </div>
+
+                @if (actionFeedback is not null)
+                {
+                    <div class="@($"p-3 rounded-xl text-xs font-bold {FeedbackClass(actionFeedback)}")">@actionFeedback.Text</div>
+                }
+
+                <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
+                    <button type="button" @onclick="() => actionComponent = null" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold">
+                        @L.Tr("Annuler", "إلغاء")
+                    </button>
+                    <button type="submit" disabled="@actionSubmitting" class="px-5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white rounded-xl text-xs font-black shadow-sm">
+                        @(actionSubmitting ? L.Tr("En cours...", "جاري التنفيذ...") : L.Tr("Confirmer l’opération", "تأكيد العملية والتتبع"))
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+}
+
+@* EDIT / SWAP COMPONENT MODAL *@
+@if (editingComponent is not null)
+{
+    <div class="fixed inset-0 z-60 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3">
+        <div class="bg-white rounded-2xl w-full max-w-md shadow-2xl border border-slate-300 overflow-hidden">
+            <div class="bg-[#0f2744] text-white px-5 py-3.5 flex items-center justify-between">
+                <h4 class="font-black text-sm flex items-center gap-2 text-white">
+                    <Icon Name="Edit3" Class="h-4 w-4 text-emerald-400" />
+                    @(L.IsAr
+                        ? $"تعديل / تبديل مكوّن: {editingComponent.Designation}"
+                        : $"Modifier / Remplacer composant : {EquipmentView.First(EquipmentCatalog.ComponentTypeLabel(editingComponent.ComponentType, "fr"), editingComponent.Designation)}")
+                </h4>
+                <button type="button" @onclick="() => editingComponent = null" class="p-1 rounded-lg text-slate-300 hover:text-white hover:bg-white/10">
+                    <Icon Name="X" Class="h-4 w-4" />
+                </button>
+            </div>
+
+            <form @onsubmit="SubmitEditComponentAsync" class="p-5 space-y-3.5 text-xs">
+                <div>
+                    <label class="block font-bold text-slate-700 mb-1">@L.Tr("Désignation du composant :", "تسمية المكوّن:") <span class="text-rose-500">*</span></label>
+                    <input type="text" required @bind="editCompForm.Designation" @bind:event="oninput" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold"
+                           placeholder="@L.Tr("Ex : Écran, Unité centrale...", "مثال: الشاشة، الوحدة المركزية...")" />
+                </div>
+
+                <div>
+                    <label class="block font-bold text-slate-700 mb-1">@L.Tr("Catégorie du composant :", "الصنف الخاص بالمكوّن (Catégorie):")</label>
+                    <select @bind="editCompForm.CategoryId" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white">
+                        <option value="">@L.Tr("— Choisir la catégorie —", "— اختر الصنف —")</option>
+                        <CategoryOptions Categories="Categories" IsConsumable="false" />
+                    </select>
+                </div>
+
+                <div class="grid grid-cols-2 gap-2">
+                    <div>
+                        <label class="block font-bold text-slate-700 mb-1">@L.Tr("Marque :", "الماركة (Brand):")</label>
+                        <input type="text" @bind="editCompForm.Brand" @bind:event="oninput" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs" placeholder="Fujitsu, HP..." />
+                    </div>
+                    <div>
+                        <label class="block font-bold text-slate-700 mb-1">@L.Tr("Modèle :", "النموذج (Model):")</label>
+                        <input type="text" @bind="editCompForm.Model" @bind:event="oninput" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs" placeholder="B24W-7..." />
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block font-bold text-slate-700 mb-1">@L.Tr("N° de série (S/N) :", "الرقم التسلسلي للمكوّن (S/N):")</label>
+                    <input type="text" @bind="editCompForm.SerialNumber" @bind:event="oninput"
+                           class="w-full px-3 py-2 rounded-xl border border-slate-300 font-mono text-xs font-bold text-slate-900 bg-slate-50"
+                           placeholder="@L.Tr("N° de série...", "الرقم التسلسلي...")" dir="ltr" />
+                </div>
+
+                <div>
+                    <label class="block font-bold text-slate-700 mb-1">@L.Tr("N° inventaire propre au composant :", "رقم الجرد الخاص بهذا المكوّن:") <span class="text-rose-500">*</span></label>
+                    <input type="text" required @bind="editCompForm.InventoryNumber" @bind:event="oninput"
+                           class="w-full px-3 py-2 rounded-xl border-2 border-blue-300 font-mono text-xs font-black text-blue-950 bg-blue-50/60"
+                           placeholder="مثال: INV-2026-0015/02" dir="ltr" />
+                    <p class="text-[10px] text-slate-500 mt-1">@L.Tr("Numéro d’inventaire distinct attribué à cet élément dans le lot", "رقم الجرد الفرعي والمميز لهذا العنصر داخل الحزمة")</p>
+                </div>
+
+                <div>
+                    <label class="block font-bold text-slate-700 mb-1">@L.Tr("Observations / Motif du remplacement :", "ملاحظات أو سبب التبديل:")</label>
+                    <input type="text" @bind="editCompForm.Notes" @bind:event="oninput" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs"
+                           placeholder="@L.Tr("Ex : Remplacement d’un écran défectueux...", "مثال: استبدال شاشة قديمة بأخرى جديدة...")" />
+                </div>
+
+                @if (editCompFeedback is not null)
+                {
+                    <div class="@($"p-2.5 rounded-xl text-xs font-bold {FeedbackClass(editCompFeedback)}")">@editCompFeedback.Text</div>
+                }
+
+                <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
+                    <button type="button" @onclick="() => editingComponent = null" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold">
+                        @L.Tr("Annuler", "إلغاء")
+                    </button>
+                    <button type="submit" disabled="@editCompSubmitting" class="px-5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white rounded-xl text-xs font-black shadow-sm">
+                        @(editCompSubmitting ? L.Tr("En cours...", "جاري الحفظ...") : L.Tr("Enregistrer les modifications", "حفظ التعديلات"))
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+}
+
+@* ADD COMPONENT MODAL *@
+@if (showAddComponentModal)
+{
+    var filteredStock = FilteredStockItems();
+    <div class="fixed inset-0 z-60 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3">
+        <div class="bg-white rounded-2xl w-full max-w-xl shadow-2xl border border-slate-300 overflow-hidden flex flex-col max-h-[92vh]">
+            <div class="bg-teal-800 text-white px-5 py-3.5 flex items-center justify-between shrink-0">
+                <h4 class="font-black text-sm flex items-center gap-2 text-white">
+                    <Icon Name="Plus" Class="h-4 w-4" />
+                    @L.Tr("Ajouter un nouveau composant au lot", "إضافة مكوّن جديد إلى الحزمة")
+                </h4>
+                <button type="button" @onclick="() => showAddComponentModal = false" class="p-1 rounded-lg text-teal-200 hover:text-white hover:bg-teal-700">
+                    <Icon Name="X" Class="h-4 w-4" />
+                </button>
+            </div>
+
+            <div class="overflow-y-auto p-5 space-y-4 text-xs">
+                @* Quick warehouse stock search section *@
+                <div class="bg-slate-50 border border-slate-200 rounded-2xl p-3.5 space-y-2">
+                    <div class="flex items-center justify-between">
+                        <label class="text-xs font-black text-slate-800 flex items-center gap-1.5">
+                            <Icon Name="Search" Class="h-3.5 w-3.5 text-teal-700" />
+                            <span>@L.Tr("Rechercher un composant ou équipement en stock magasin :", "البحث عن مكوّن أو عتاد متوفر بالمخزن:")</span>
+                        </label>
+                        @if (stockLoading)
+                        {
+                            <span class="text-[10px] text-slate-500 flex items-center gap-1">
+                                <Icon Name="RefreshCw" Class="h-3 w-3 animate-spin text-teal-600" />
+                                <span>@L.Tr("Chargement...", "جاري التحميل...")</span>
+                            </span>
+                        }
+                    </div>
+
+                    <div class="relative">
+                        <Icon Name="Search" Class="absolute start-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
+                        <input type="text" value="@stockSearchQuery" @oninput="OnStockSearchInput" @onfocus="() => isStockSearchOpen = true"
+                               placeholder="@L.Tr("Recherche par S/N, marque ou nom depuis le magasin...", "ابحث بالرقم التسلسلي (S/N) أو العلامة (Marque) أو الاسم من المخزن...")"
+                               class="w-full ps-9 pe-8 py-2 rounded-xl border border-slate-300 text-xs font-bold focus:ring-2 focus:ring-teal-500 bg-white placeholder-slate-400" />
+                        @if (stockSearchQuery.Length > 0)
+                        {
+                            <button type="button" @onclick="@(() => { stockSearchQuery = string.Empty; isStockSearchOpen = false; })"
+                                    class="absolute end-2.5 top-2.5 text-slate-400 hover:text-slate-600 p-0.5">
+                                <Icon Name="X" Class="h-3.5 w-3.5" />
+                            </button>
+                        }
+                    </div>
+
+                    @* Stock search results dropdown / panel *@
+                    @if (isStockSearchOpen && stockSearchQuery.Trim().Length > 0)
+                    {
+                        <div class="max-h-48 overflow-y-auto space-y-1 bg-white border border-slate-200 rounded-xl p-1.5 shadow-lg mt-1">
+                            @if (filteredStock.Count == 0)
+                            {
+                                <div class="p-3 text-center text-slate-400 text-xs font-bold">@L.Tr("Aucun élément correspondant en stock magasin", "لا توجد عناصر مطابقة بالمخزن")</div>
+                            }
+                            else
+                            {
+                                @foreach (var item in filteredStock)
+                                {
+                                    <button @key="@($"{item.SourceType}-{item.Id}")" type="button" @onclick="() => SelectStockItem(item)"
+                                            class="w-full text-start p-2 rounded-lg hover:bg-teal-50 hover:border-teal-200 border border-transparent transition-colors flex items-center justify-between gap-2 group cursor-pointer">
+                                        <div class="min-w-0 flex-1">
+                                            <div class="font-black text-slate-900 text-xs truncate group-hover:text-teal-900 flex items-center gap-1.5 flex-wrap">
+                                                <span>@item.Designation</span>
+                                                @if (item.SourceType == "detached_component")
+                                                {
+                                                    <span class="px-1.5 py-0.5 rounded text-[9px] font-black bg-amber-100 text-amber-900 border border-amber-200">@L.Tr("Composant en stock", "قطع غيار / مكوّن بالمخزن")</span>
+                                                }
+                                                else
+                                                {
+                                                    <span class="px-1.5 py-0.5 rounded text-[9px] font-black bg-sky-100 text-sky-900 border border-sky-200">@L.Tr("Équipement en magasin", "عتاد مستقل بالمخزن")</span>
+                                                }
+                                            </div>
+                                            <div class="text-[11px] text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5">
+                                                @if (item.Brand.Length > 0)
+                                                {
+                                                    <span>@L.Tr("Marque :", "العلامة:") <strong class="text-slate-800">@item.Brand</strong></span>
+                                                }
+                                                @if (item.Model.Length > 0)
+                                                {
+                                                    <span>@L.Tr("Modèle :", "النموذج:") @item.Model</span>
+                                                }
+                                                @if (item.SerialNumber.Length > 0)
+                                                {
+                                                    <span class="font-mono text-emerald-800 bg-emerald-50 px-1 py-0.2 rounded font-bold border border-emerald-200" dir="ltr">S/N: @item.SerialNumber</span>
+                                                }
+                                                @if (item.InventoryNumber.Length > 0)
+                                                {
+                                                    <span class="font-mono text-slate-600 bg-slate-100 px-1 py-0.2 rounded" dir="ltr">N°: @item.InventoryNumber</span>
+                                                }
+                                            </div>
+                                        </div>
+                                        <span class="px-2.5 py-1 text-[10px] font-black bg-teal-700 hover:bg-teal-800 text-white rounded-lg shrink-0 shadow-xs">@L.Tr("Choisir", "اختيار")</span>
+                                    </button>
+                                }
+                            }
+                        </div>
+                    }
+
+                    @* Selected stock source banner *@
+                    @if (selectedStockSource is not null)
+                    {
+                        <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-2.5 flex items-center justify-between gap-2 text-xs">
+                            <div class="text-emerald-950 flex items-center gap-2 min-w-0">
+                                <Icon Name="CheckCircle2" Class="h-4 w-4 text-emerald-600 shrink-0" />
+                                <div class="truncate">
+                                    <span class="font-bold">@L.Tr("Élément sélectionné depuis le magasin :", "تم جلب المكوّن من المخزن:")</span>
+                                    <strong class="underline text-emerald-900">@selectedStockSource.Designation</strong>
+                                    @if (selectedStockSource.SerialNumber.Length > 0)
+                                    {
+                                        <span class="ms-1.5 font-mono text-[11px] bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded font-bold" dir="ltr">S/N: @selectedStockSource.SerialNumber</span>
+                                    }
+                                    @if (selectedStockSource.Brand.Length > 0)
+                                    {
+                                        <span class="ms-1 font-bold text-slate-600">(@selectedStockSource.Brand)</span>
+                                    }
+                                </div>
+                            </div>
+                            <button type="button" @onclick="ClearStockSource" class="text-slate-400 hover:text-rose-600 text-[11px] font-black px-2 py-1 rounded hover:bg-rose-50 transition-colors shrink-0">
+                                @L.Tr("Effacer", "مسح الاختيار")
+                            </button>
+                        </div>
+                    }
+                </div>
+
+                <form @onsubmit="SubmitAddComponentAsync" class="space-y-3.5">
+                    <div>
+                        <label class="block font-bold text-slate-700 mb-1">@L.Tr("Type de composant :", "نوع المكوّن:")</label>
+                        <select value="@addCompForm.ComponentType" @onchange="OnAddComponentTypeChanged" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold">
+                            @foreach (var t in EquipmentCatalog.ComponentTypes)
+                            {
+                                <option @key="t.Value" value="@t.Value">@EquipmentCatalog.ComponentTypeLabel(t.Value, L.Language)</option>
+                            }
+                        </select>
+                    </div>
+
+                    <div>
+                        <label class="block font-bold text-slate-700 mb-1">@L.Tr("Catégorie du composant :", "صنف المكوّن (Catégorie):")</label>
+                        <select @bind="addCompForm.CategoryId" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white">
+                            <option value="">@L.Tr("— Choisir la catégorie —", "— اختر الصنف —")</option>
+                            @foreach (var c in Categories)
+                            {
+                                <option @key="c.Id" value="@c.Id">@EquipmentCatalog.CategoryDisplayName(c, L.Language)</option>
+                            }
+                        </select>
+                    </div>
+
+                    <div>
+                        <label class="block font-bold text-slate-700 mb-1">@L.Tr("Désignation du composant :", "تسمية المكوّن:") <span class="text-rose-500">*</span></label>
+                        <input type="text" required @bind="addCompForm.Designation" @bind:event="oninput" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold"
+                               placeholder="@L.Tr("Ex : Écran, Câble supplémentaire, RAM...", "مثال: الشاشة، كابل إضافي، ذاكرة RAM...")" />
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-2">
+                        <div>
+                            <label class="block font-bold text-slate-700 mb-1">@L.Tr("Marque :", "الماركة (Brand):")</label>
+                            <input type="text" @bind="addCompForm.Brand" @bind:event="oninput" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold" placeholder="HP, Kingston, Dell..." />
+                        </div>
+                        <div>
+                            <label class="block font-bold text-slate-700 mb-1">@L.Tr("Modèle :", "النموذج (Model):")</label>
+                            <input type="text" @bind="addCompForm.Model" @bind:event="oninput" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs" placeholder="16GB DDR4..." />
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="block font-bold text-slate-700 mb-1">@L.Tr("N° de série (S/N) :", "الرقم التسلسلي (S/N):")</label>
+                        <input type="text" @bind="addCompForm.SerialNumber" @bind:event="oninput" class="w-full px-3 py-2 rounded-xl border border-slate-300 font-mono text-xs font-bold"
+                               placeholder="@L.Tr("N° de série si disponible...", "الرقم التسلسلي إن وجد...")" dir="ltr" />
+                    </div>
+
+                    <div>
+                        <label class="block font-bold text-slate-700 mb-1">@L.Tr("N° d’inventaire propre au composant :", "رقم الجرد الخاص بالمكوّن:") <span class="text-rose-500">*</span></label>
+                        <input type="text" required @bind="addCompForm.InventoryNumber" @bind:event="oninput"
+                               class="w-full px-3 py-2 rounded-xl border-2 border-teal-300 font-mono text-xs font-black text-teal-950 bg-teal-50/50"
+                               placeholder="مثال: INV-2026-0015/06" dir="ltr" />
+                    </div>
+
+                    @if (addCompFeedback is not null)
+                    {
+                        <div class="@($"p-2.5 rounded-xl text-xs font-bold {FeedbackClass(addCompFeedback)}")">@addCompFeedback.Text</div>
+                    }
+
+                    <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
+                        <button type="button" @onclick="() => showAddComponentModal = false" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold">
+                            @L.Tr("Annuler", "إلغاء")
+                        </button>
+                        <button type="submit" disabled="@addCompSubmitting" class="px-5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white rounded-xl text-xs font-black shadow-sm">
+                            @(addCompSubmitting ? L.Tr("En cours...", "جاري الإضافة...") : L.Tr("Ajouter le composant", "إضافة المكوّن"))
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public EquipmentListItem Equipment { get; set; } = default!;
+    [Parameter] public IReadOnlyList<CategoryRef> Categories { get; set; } = [];
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback<EquipmentListItem> OnClone { get; set; }
+
+    private EquipmentListItem current = default!;
+    private EquipmentHistory history = new([], []);
+    private string activeTab = "movements";
+    private bool loading = true;
+    private string? loadedId;
+
+    protected override void OnParametersSet()
+    {
+        current ??= Equipment;
+        if (loadedId != Equipment.Id)
+        {
+            current = Equipment;
+            loadedId = Equipment.Id;
+            _ = LoadAsync(Equipment.Id);
+            if (CanManage) _ = LoadOtherEquipmentAsync(Equipment.Id);
+        }
+    }
+
+    private async Task LoadAsync(string id)
+    {
+        loading = true;
+        try
+        {
+            history = await Dispatcher.QueryAsync(new GetEquipmentHistoryQuery(id));
+            var fresh = await Dispatcher.QueryAsync(new GetEquipmentListQuery(new EquipmentFilter(Id: id)));
+            if (fresh.Items.Count > 0 && loadedId == id) current = fresh.Items[0];
+        }
+        catch (Exception)
+        {
+            // Comme la version React : la fiche reste affichée avec les données de la liste.
+        }
+        finally
+        {
+            loading = false;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private string CategoryLabel(EquipmentListItem eq)
+    {
+        var category = Categories.FirstOrDefault(c => c.Id == eq.CategoryId);
+        if (category is not null) return EquipmentCatalog.CategoryDisplayName(category, L.Language);
+        return (L.IsAr
+            ? EquipmentView.First(eq.CategoryNameAr, eq.CategoryName) ?? EquipmentCatalog.CategoryDisplayName(eq.CategoryCode, "ar")
+            : EquipmentView.First(eq.CategoryNameFr) ?? EquipmentCatalog.CategoryDisplayName(EquipmentView.First(eq.CategoryCode, eq.CategoryName), "fr")) ?? "—";
+    }
+
+    private string ComponentCategory(EquipmentComponentDto component)
+    {
+        var category = Categories.FirstOrDefault(c => c.Id == component.CategoryId);
+        if (category is not null) return EquipmentCatalog.CategoryDisplayName(category, L.Language);
+        var label = L.IsAr
+            ? EquipmentView.First(component.CategoryNameAr, component.CategoryName) ?? EquipmentCatalog.CategoryDisplayName(component.CategoryCode, "ar")
+            : EquipmentView.First(component.CategoryNameFr) ?? EquipmentCatalog.CategoryDisplayName(EquipmentView.First(component.CategoryCode, component.CategoryName), "fr");
+        return label is null or "—" ? L.Tr("Sans catégorie", "بدون صنف") : label;
+    }
+
+    /// <summary>getWarehouseDisplayName(currentEq) : emplacement d'un matériel en magasin.</summary>
+    private string WarehouseLabel(EquipmentListItem eq)
+    {
+        if (EquipmentView.IsDeployed(eq)) return L.Tr("Déployé", "موزع");
+        var name = EquipmentView.First(eq.WarehouseName, eq.LocationName, eq.StorageLocationName) ?? "";
+        return L.IsAr
+            ? EquipmentView.First(eq.WarehouseNameAr, eq.StorageLocationNameAr, eq.LocationNameAr, name) ?? "—"
+            : EquipmentView.First(eq.WarehouseNameFr, eq.StorageLocationNameFr, eq.LocationNameFr)
+              ?? (name.Length > 0 ? EquipmentCatalog.WarehouseDisplayName(name, "fr") : "—");
+    }
+
+    private async Task PrintAsync() => await JS.InvokeVoidAsync("gemi.print");
+
+    private async Task CloneAsync()
+    {
+        await OnClose.InvokeAsync();
+        await OnClone.InvokeAsync(current);
+    }
+}

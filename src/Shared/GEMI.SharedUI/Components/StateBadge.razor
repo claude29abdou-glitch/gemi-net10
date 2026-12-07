@@ -1,0 +1,17 @@
+@inject LanguageState L
+@if (string.IsNullOrEmpty(State))
+{
+    <span class="text-xs font-bold text-slate-500">—</span>
+}
+else
+{
+    var label = Kind == "logistic" ? EquipmentStates.LogisticLabel(State, L.Language) : EquipmentStates.TechnicalLabel(State, L.Language);
+    var tone = Kind == "logistic" ? EquipmentStates.LogisticTone(State) : EquipmentStates.TechnicalTone(State);
+    <span class="inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-bold @(EquipmentStates.ToneClasses.GetValueOrDefault(tone, EquipmentStates.ToneClasses["neutral"])) @Class">@label</span>
+}
+
+@code {
+    [Parameter] public string? State { get; set; }
+    [Parameter] public string Kind { get; set; } = "technical";
+    [Parameter] public string? Class { get; set; }
+}

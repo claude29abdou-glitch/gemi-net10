@@ -1,0 +1,87 @@
+@* Fenêtre « Ajouter / modifier une structure » (MODAL: STRUCTURE de settings/page.jsx). *@
+@using GEMI.Modules.Organisation.Core.Features.Settings
+
+<div class="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl w-[86vw] max-w-[1000px] max-h-[92vh] overflow-y-auto">
+        <div class="sticky top-0 bg-white z-10 px-6 py-4 border-b flex items-center justify-between">
+            <h2 class="font-black text-slate-900 flex items-center gap-2">
+                <Icon Name="Layers" Class="h-5 w-5 text-emerald-600" />
+                <span>@(string.IsNullOrEmpty(Form.Id) ? L.Tr("Ajouter une structure ou un service", "إضافة هيكل أو مصلحة جديدة") : L.Tr("Modifier la structure", "تعديل الهيكل"))</span>
+            </h2>
+            <button type="button" @onclick="OnClose" class="p-2 rounded-lg hover:bg-slate-100"><Icon Name="X" Class="h-5 w-5" /></button>
+        </div>
+        <form @onsubmit="OnSubmit" class="p-6 grid sm:grid-cols-2 gap-4">
+            @if (!string.IsNullOrEmpty(Form.Id))
+            {
+                <p class="sm:col-span-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs font-bold text-amber-900">@L.Tr("Les documents déjà émis gardent les anciennes désignations. Pour changer le service gestionnaire, modifiez le rattachement du magasin et confirmez le transfert du matériel.", "تحتفظ السندات السابقة بالتسميات القديمة. لتغيير المصلحة المسيرة، عدّل تبعية المخزن وأكد نقل مسؤولية العتاد.")</p>
+            }
+            <div>
+                <label class="block text-xs font-bold text-slate-600 mb-1.5">@L.Tr("Code structure", "رمز الهيكل") <span class="text-rose-500">*</span></label>
+                <input required value="@Form.Code" @oninput="e => Form.Code = (e.Value?.ToString() ?? string.Empty).ToUpperInvariant()" placeholder="DIR-GEN, SSI, BUR-MAT..."
+                       class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100 font-mono font-bold uppercase" dir="ltr" />
+            </div>
+            <div>
+                <label class="block text-xs font-bold text-slate-600 mb-1.5">@L.Tr("Structure parente (Rattachement)", "الهيكل الأب (الجهة التابع لها)")</label>
+                <select @bind="Form.ParentId" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-600">
+                    <option value="">— @L.Tr("Structure racine (principale)", "هيكل رئيسي (بدون أب)") —</option>
+                    @foreach (var x in Structures.Where(x => x.Id != Form.Id))
+                    {
+                        <option value="@x.Id">@x.Code - @NameOf(x)</option>
+                    }
+                </select>
+            </div>
+            <div>
+                <label class="block text-xs font-bold text-slate-600 mb-1.5">@L.Tr("Désignation en français", "التسمية بالفرنسية")</label>
+                <input @bind="Form.NameFr" placeholder="Direction générale, Bureau de suivi..."
+                       class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-600" />
+            </div>
+            <div>
+                <label class="block text-xs font-bold text-slate-600 mb-1.5">@L.Tr("Désignation en arabe", "التسمية بالعربية")</label>
+                <input @bind="Form.NameAr" placeholder="المديرية العامة، مكتب المتابعة..."
+                       class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-600" dir="rtl" />
+            </div>
+            <div>
+                <label class="block text-xs font-bold text-slate-600 mb-1.5">@L.Tr("Responsable officiel", "المسؤول / رئيس المصلحة")</label>
+                <select @bind="Form.ResponsiblePersonId" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-600">
+                    <option value="">— @L.Tr("Non désigné", "غير محدد") —</option>
+                    @foreach (var x in Personnel.Where(x => x.Status == "ACTIVE"))
+                    {
+                        <option value="@x.Id">@(L.IsAr ? (string.IsNullOrEmpty(x.FullNameAr) ? $"{x.LastName} {x.FirstName}" : x.FullNameAr) : $"{x.LastName} {x.FirstName}") (@x.Matricule)</option>
+                    }
+                </select>
+            </div>
+            <div>
+                <label class="block text-xs font-bold text-slate-600 mb-1.5">@L.Tr("Observations", "ملاحظات")</label>
+                <input @bind="Form.Observations" placeholder="@L.Tr("Notes...", "ملاحظات وتفاصيل إضافية...")"
+                       class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-600" />
+            </div>
+            <div class="flex items-center gap-2">
+                <input type="checkbox" id="struct-accounting" @bind="Form.IsAccountingEntity" class="rounded text-emerald-600 focus:ring-emerald-500 h-4 w-4" />
+                <label for="struct-accounting" class="text-xs font-bold text-slate-700 cursor-pointer">@L.Tr("Entité comptable autonome", "تعتبر وحدة محاسبية مستقلة")</label>
+            </div>
+            <div class="flex items-center gap-2">
+                <input type="checkbox" id="struct-active" @bind="Form.IsActive" class="rounded text-emerald-600 focus:ring-emerald-500 h-4 w-4" />
+                <label for="struct-active" class="text-xs font-bold text-slate-700 cursor-pointer">@L.Tr("Structure active", "الهيكل نشط ومتاح في الجرد")</label>
+            </div>
+            <div class="sm:col-span-2 flex justify-end gap-2 pt-4 border-t border-slate-100">
+                <button type="button" @onclick="OnClose" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold">@L.Tr("Annuler", "إلغاء")</button>
+                <button type="submit" disabled="@Saving" class="px-5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold inline-flex items-center gap-2 shadow-sm">
+                    <Icon Name="Save" Class="h-4 w-4" />
+                    <span>@(Saving ? L.Tr("Enregistrement...", "جاري الحفظ...") : L.Tr("Enregistrer la structure", "حفظ الهيكل"))</span>
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public StructureForm Form { get; set; } = default!;
+    [Parameter] public IReadOnlyList<StructureRow> Structures { get; set; } = [];
+    [Parameter] public IReadOnlyList<PersonRow> Personnel { get; set; } = [];
+    [Parameter] public bool Saving { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback OnSubmit { get; set; }
+
+    private string NameOf(StructureRow s) =>
+        new[] { L.IsAr ? s.NameAr : s.NameFr, s.Name, L.IsAr ? s.NameFr : s.NameAr }.FirstOrDefault(v => !string.IsNullOrEmpty(v)) ?? "";
+}

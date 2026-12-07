@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>GEMI.Modules.Identite.Contracts</RootNamespace>
+    <AssemblyName>GEMI.Modules.Identite.Contracts</AssemblyName>
+  </PropertyGroup>
+</Project>

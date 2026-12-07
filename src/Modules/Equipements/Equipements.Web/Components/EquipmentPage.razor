@@ -1,0 +1,485 @@
+@* Inventaire du matériel informatique : registre C1, filtres, vues cartes et tableau, fiche C1, modification (ex-app/equipment/page.jsx). *@
+@* Le C12 et les opérations sur composants sont portés dans l'étape suivante du module. *@
+@implements IDisposable
+@using GEMI.Modules.Equipements.Core.Features.Registry
+@using GEMI.SharedKernel.Catalog
+@using GEMI.SharedKernel.Events
+@using GEMI.SharedKernel.Security
+@using Microsoft.JSInterop
+@inject IDispatcher Dispatcher
+@inject ICurrentUser CurrentUser
+@inject IDataChangeNotifier DataChanges
+@inject IJSRuntime JS
+
+<ConfirmHost />
+
+<div class="equipment-page space-y-6">
+    @* Top Banner & Header *@
+    <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
+        <div>
+            <div class="flex items-center space-x-3 space-x-reverse">
+                <div class="h-10 w-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center">
+                    <Icon Name="Monitor" Class="h-5 w-5" />
+                </div>
+                <div>
+                    <h1 class="text-2xl font-black text-slate-800">@L.Tr("Inventaire du Matériel Informatique", "جرد العتاد والتجهيزات الإعلامية")</h1>
+                    <p class="text-sm text-slate-500 font-medium">
+                        @L.Tr("Registre des actifs et du matériel non consommable selon les fiches C1 et U1", "سجل الأصول والعتاد غير المستهلك المعتمد وفق بطاقات C1 و U1")
+                    </p>
+                </div>
+            </div>
+        </div>
+
+        <div class="inventory-header-actions flex flex-wrap items-center gap-2">
+            @if (canManageEquipment)
+            {
+                <button type="button" @onclick="OpenC11"
+                        class="inline-flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-md shadow-emerald-700/20 transition-all active:scale-[0.98]">
+                    <Icon Name="PlusCircle" Class="h-4 w-4" />
+                    <span>@L.Tr("Nouveau Matériel (C11)", "تسجيل دخول عتاد (C11)")</span>
+                </button>
+                <button type="button" @onclick="() => OpenC12(null)"
+                        class="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-md shadow-blue-700/20 transition-all active:scale-[0.98]">
+                    <Icon Name="ArrowRightLeft" Class="h-4 w-4" />
+                    <span>@L.Tr("Distribution (C12)", "توزيع عتاد ومستهلكات (C12)") @(selectedIds.Count > 0 ? $"({selectedIds.Count})" : "")</span>
+                </button>
+            }
+
+            <details class="inventory-more-menu no-print">
+                <summary>
+                    <Icon Name="MoreHorizontal" Class="h-4 w-4" />
+                    <span>@L.Tr("Outils supplémentaires", "أدوات إضافية")</span>
+                    <Icon Name="ChevronDown" Class="h-4 w-4" />
+                </summary>
+                <div class="inventory-more-panel">
+                    <button type="button" @onclick="OpenBatchLabelsAsync"
+                            class="flex items-center space-x-2 space-x-reverse px-3.5 py-2 bg-slate-800 hover:bg-slate-900 text-white rounded-xl text-xs font-bold shadow-sm transition-all"
+                            title="@L.Tr("Imprimer les codes-barres et QR codes", "طباعة ملصقات الباركود والـ QR code")">
+                        <Icon Name="QrCode" Class="h-4 w-4 text-emerald-400" />
+                        <span>@L.Tr("Imprimer étiquettes", "طباعة الملصقات") @(selectedIds.Count > 0 ? $"({selectedIds.Count})" : L.Tr("(Tous)", "(الكل)"))</span>
+                    </button>
+
+                    <button type="button" @onclick="() => showFicheU1Modal = true"
+                            class="flex items-center space-x-2 space-x-reverse px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-bold transition-colors"
+                            title="@L.Tr("Générer la fiche de détention U1 officielle", "استخراج نموذج بطاقة الحيازة U1 المعتمدة")">
+                        <Icon Name="FileCheck" Class="h-4 w-4 text-emerald-600" />
+                        <span>@L.Tr("Fiche de détention U1", "بطاقة الحيازة U1")</span>
+                    </button>
+
+                    @if (canManageEquipment)
+                    {
+                        <button type="button" @onclick="() => showImportModal = true"
+                                class="flex items-center space-x-2 space-x-reverse px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-colors"
+                                title="@L.Tr("Importer du matériel depuis un fichier Word ou Excel", "استيراد جماعي للعتاد من ملف Word أو Excel")">
+                            <Icon Name="Upload" Class="h-4 w-4 text-emerald-600" />
+                            <span>@L.Tr("Importer (Word / Excel)", "استيراد (Word / Excel)")</span>
+                        </button>
+                    }
+
+                    <button type="button" @onclick="ExportAsync"
+                            class="flex items-center space-x-2 space-x-reverse px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-colors">
+                        <Icon Name="FileSpreadsheet" Class="h-4 w-4 text-emerald-600" />
+                        <span>@L.Tr("Exporter Excel", "تصدير Excel")</span>
+                    </button>
+                    <button type="button" @onclick="PrintAsync"
+                            class="flex items-center space-x-2 space-x-reverse px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-colors no-print">
+                        <Icon Name="Printer" Class="h-4 w-4 text-slate-600" />
+                        <span>@L.Tr("Imprimer la page", "طباعة الصفحة")</span>
+                    </button>
+                </div>
+            </details>
+        </div>
+    </div>
+
+    @* Feedback Toast *@
+    @if (!string.IsNullOrEmpty(feedbackMessage))
+    {
+        <div class="@($"p-4 rounded-xl flex items-center space-x-3 space-x-reverse text-sm font-bold shadow-md {(feedbackType == "success" ? "bg-emerald-50 text-emerald-800 border border-emerald-200" : "bg-rose-50 text-rose-800 border border-rose-200")}")">
+            @if (feedbackType == "success")
+            {
+                <Icon Name="CheckCircle" Class="h-5 w-5 text-emerald-600" />
+            }
+            else
+            {
+                <Icon Name="AlertCircle" Class="h-5 w-5 text-rose-600" />
+            }
+            <span>@feedbackMessage</span>
+        </div>
+    }
+
+    @* Filter and Search Bar *@
+    <div class="inventory-filters bg-white p-4 rounded-2xl shadow-sm border border-slate-200 flex flex-wrap gap-3 items-stretch">
+        <div class="relative basis-full">
+            <Icon Name="Search" Class="absolute right-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+            <input type="text" value="@search" @oninput="OnSearchInput"
+                   placeholder="@L.Tr("Rechercher par N° inventaire, N° de série ou composant...", "البحث برقم الجرد أو الرقم التسلسلي للجهاز أو أحد مكوّناته...")"
+                   class="w-full pr-10 pl-4 py-2 rounded-xl border border-slate-300 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 text-xs font-medium outline-none" />
+        </div>
+
+        <select value="@selectedCategory" @onchange="e => SetFilter(() => selectedCategory = e.Value?.ToString() ?? string.Empty)" class="@FilterSelectClass">
+            <option value="">@L.Tr("Toutes les catégories", "جميع الأصناف")</option>
+            <CategoryOptions Categories="refs.Categories" IsConsumable="false" />
+        </select>
+
+        <select value="@selectedState" @onchange="e => SetFilter(() => selectedState = e.Value?.ToString() ?? string.Empty)" class="@FilterSelectClass">
+            <option value="">@L.Tr("Toutes les situations", "جميع الوضعيات")</option>
+            @foreach (var state in new[] { "InService", "InStock", "InInternalRepair", "InExternalRepair" })
+            {
+                <option value="@state">@EquipmentStates.LogisticLabel(state, L.Language)</option>
+            }
+        </select>
+
+        <select value="@selectedTechState" @onchange="e => SetFilter(() => selectedTechState = e.Value?.ToString() ?? string.Empty)"
+                aria-label="@L.Tr("État technique", "الحالة التقنية")" class="@FilterSelectClass">
+            <option value="">@L.Tr("Tous les états techniques", "جميع الحالات التقنية")</option>
+            @foreach (var state in EquipmentStates.EditableTechnical.Append("Reformed"))
+            {
+                <option value="@state">@EquipmentStates.TechnicalLabel(state, L.Language)</option>
+            }
+        </select>
+
+        <select value="@selectedUnit" @onchange="e => SetFilter(() => selectedUnit = e.Value?.ToString() ?? string.Empty)" class="@FilterSelectClass">
+            <option value="">@L.Tr("Toutes les structures", "جميع المصالح والوحدات")</option>
+            @foreach (var u in refs.Units)
+            {
+                <option value="@u.Id">@(L.IsAr ? u.Name : EquipmentView.First(u.NameFr, u.Name))</option>
+            }
+        </select>
+
+        <select value="@selectedLocation" @onchange="e => SetFilter(() => selectedLocation = e.Value?.ToString() ?? string.Empty)" class="@FilterSelectClass">
+            <option value="">@L.Tr("Tous les emplacements", "جميع الأماكن")</option>
+            <option value="موزع">@L.Tr("Déployé", "موزع")</option>
+            @foreach (var location in refs.Locations)
+            {
+                <option value="@($"loc:{location.Id}")">@EquipmentCatalog.WarehouseDisplayName(location.Id, location.Code, location.Name, location.NameFr, location.NameAr, L.Language)</option>
+            }
+        </select>
+
+        <button type="button" @onclick="ToggleReform"
+                class="@($"flex min-h-10 flex-none items-center justify-center gap-2 whitespace-nowrap px-3.5 py-2 rounded-xl text-xs font-bold transition-colors {(reformOnly ? "bg-rose-600 text-white shadow-sm" : "bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100")}")"
+                title="@L.Tr("Filtrer le matériel en stock hors service ou irréparable", "حصر العتاد الموجود بالمخزن وغير القابل للاستعمال")">
+            <Icon Name="AlertCircle" Class="h-4 w-4" />
+            <span>@(reformOnly ? L.Tr("Retour à l’inventaire complet", "العودة إلى الجرد الكامل") : L.Tr("Afficher hors service", "عرض خارج الخدمة"))</span>
+        </button>
+    </div>
+
+    @if (reformOnly)
+    {
+        <div class="bg-rose-50 border border-rose-200 rounded-2xl px-5 py-4 flex flex-col sm:flex-row gap-2 sm:items-center sm:justify-between">
+            <div>
+                <h2 class="font-black text-rose-900">@L.Tr("Matériel hors service ou non réparable", "قائمة العتاد غير القابل للإصلاح أو خارج الخدمة")</h2>
+                <p class="text-xs text-rose-700 mt-1">@L.Tr("Matériel en magasin avec statut technique défectueux ou irréparable.", "عتاد موجود في المخزن وحالته التقنية عاطل أو غير قابل للإصلاح.")</p>
+            </div>
+            <span class="text-xs font-black text-rose-800 bg-white border border-rose-200 rounded-full px-3 py-1.5">@totalItems @L.Tr("matériels", "عتاد")</span>
+        </div>
+    }
+
+    <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+            <h2 class="text-lg font-black text-slate-900">@L.Tr("Matériel Enregistré", "العتاد المسجل")</h2>
+            <p class="text-xs text-slate-500">
+                @(L.IsAr
+                    ? $"نتيجة البحث: {totalItems} جهاز {(selectedIds.Count > 0 ? $"· المحدد: {selectedIds.Count}" : "")}"
+                    : $"Résultat : {totalItems} équipement(s) {(selectedIds.Count > 0 ? $"· Sélectionné : {selectedIds.Count}" : "")}")
+            </p>
+        </div>
+        <div class="inline-flex rounded-xl border border-slate-200 bg-white p-1 shadow-sm no-print" role="group" aria-label="طريقة عرض العتاد">
+            <button type="button" @onclick="@(() => viewMode = "cards")" aria-pressed="@(viewMode == "cards" ? "true" : "false")"
+                    class="@($"flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-bold {(viewMode == "cards" ? "bg-teal-700 text-white" : "text-slate-600 hover:bg-slate-100")}")">
+                <Icon Name="LayoutGrid" Class="h-4 w-4" /> @L.Tr("Cartes", "بطاقات")
+            </button>
+            <button type="button" @onclick="@(() => viewMode = "table")" aria-pressed="@(viewMode == "table" ? "true" : "false")"
+                    class="@($"flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-bold {(viewMode == "table" ? "bg-teal-700 text-white" : "text-slate-600 hover:bg-slate-100")}")">
+                <Icon Name="List" Class="h-4 w-4" /> @L.Tr("Tableau", "جدول")
+            </button>
+        </div>
+    </div>
+
+    @if (viewMode == "cards")
+    {
+        if (loading)
+        {
+            <div class="rounded-2xl border border-slate-200 bg-white p-12 text-center text-sm text-slate-500">@L.Tr("Chargement du registre...", "جاري تحميل سجل الأجهزة...")</div>
+        }
+        else if (items.Count == 0)
+        {
+            <div class="rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center text-sm text-slate-500">@L.Tr("Aucun équipement ne correspond aux critères de recherche", "لا يوجد عتاد يطابق معايير البحث")</div>
+        }
+        else
+        {
+            <div class="grid grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-3">
+                @foreach (var eq in items)
+                {
+                    var item = eq;
+                    var lot = EquipmentView.Lot(item, L.IsAr);
+                    <article @key="item.Id" class="@($"equipment-card rounded-2xl border bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md {(selectedIds.Contains(item.Id) ? "border-teal-400 ring-2 ring-teal-100" : "border-slate-200")}")">
+                        <div class="flex items-start justify-between gap-3">
+                            <div class="flex min-w-0 items-start gap-3">
+                                <span class="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-teal-50 text-teal-700"><Icon Name="Monitor" Class="h-5 w-5" /></span>
+                                <div class="min-w-0">
+                                    <div class="truncate text-sm font-black text-slate-900" title="@item.Designation">@item.Designation</div>
+                                    <div class="mt-1 flex items-center gap-1.5 flex-wrap">
+                                        <span class="font-mono text-xs font-bold text-teal-700">@item.InventoryNumber</span>
+                                        @if (!string.IsNullOrEmpty(item.ParentLotNumber))
+                                        {
+                                            <span class="text-[10px] px-1.5 py-0.2 rounded font-bold bg-blue-100 text-blue-800 border border-blue-200" title="@(L.IsAr ? $"مقتطع من الحزمة: {item.ParentLotNumber}" : $"Extrait du lot : {item.ParentLotNumber}")">
+                                                @(L.IsAr ? $"أصل: Lot {item.ParentLotNumber}" : $"Origine : Lot {item.ParentLotNumber}")
+                                            </span>
+                                        }
+                                    </div>
+                                </div>
+                            </div>
+                            <input type="checkbox" checked="@selectedIds.Contains(item.Id)" @onchange="e => ToggleSelected(item.Id, e)"
+                                   aria-label="@($"تحديد {item.Designation} {item.InventoryNumber}")" class="mt-1 h-4 w-4 accent-teal-700 no-print" />
+                        </div>
+                        <div class="mt-4 flex flex-wrap items-center gap-2">
+                            <StateBadge Kind="logistic" State="@item.LogisticState" />
+                            <StateBadge Kind="technical" State="@item.TechnicalState" />
+                            @if (lot.IsIncomplete)
+                            {
+                                <span class="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-black text-amber-950 border border-amber-300 shadow-2xs" title="@lot.TooltipText">
+                                    <Icon Name="AlertTriangle" Class="h-3.5 w-3.5 text-amber-700 shrink-0" />
+                                    <span>@(L.IsAr ? $"Lot منقوص ({lot.ActiveCount}/{lot.TotalCount})" : $"Lot incomplet ({lot.ActiveCount}/{lot.TotalCount})")</span>
+                                </span>
+                            }
+                            else if (lot.IsLot)
+                            {
+                                <span class="inline-flex items-center gap-1 rounded-full bg-teal-100 px-2.5 py-0.5 text-xs font-black text-teal-900 border border-teal-300">
+                                    <Icon Name="Cpu" Class="h-3.5 w-3.5 text-teal-700" />
+                                    <span>@(L.IsAr ? $"Lot مركب ({lot.ActiveCount})" : $"Lot composite ({lot.ActiveCount})")</span>
+                                </span>
+                            }
+                        </div>
+                        <dl class="mt-4 grid grid-cols-2 gap-x-3 gap-y-3 border-t border-slate-100 pt-4 text-xs">
+                            <div class="min-w-0"><dt class="text-slate-400">@L.Tr("Catégorie", "الصنف")</dt><dd class="mt-1 truncate font-semibold text-slate-700">@(EquipmentView.First(EquipmentView.Category(item, L.IsAr)) ?? "—")</dd></div>
+                            <div class="min-w-0"><dt class="text-slate-400">@L.Tr("Marque / Modèle", "العلامة والنموذج")</dt><dd class="mt-1 truncate font-semibold text-slate-700">@(EquipmentView.First(EquipmentView.BrandModel(item)) ?? "—")</dd></div>
+                            <div class="min-w-0"><dt class="text-slate-400">@L.Tr("Structure", "الوحدة الحائزة")</dt><dd class="mt-1 truncate font-semibold text-slate-700">@EquipmentView.Custodian(item, L.IsAr)</dd></div>
+                            <div class="min-w-0"><dt class="text-slate-400">@L.Tr("Emplacement", "مكان التواجد")</dt><dd class="mt-1 truncate font-semibold text-slate-700">@EquipmentView.Location(item, L.IsAr)</dd></div>
+                        </dl>
+                        <div class="mt-4 flex gap-2 border-t border-slate-100 pt-4 no-print">
+                            <button type="button" @onclick="() => detailEquipment = item" class="flex flex-1 items-center justify-center gap-2 rounded-lg bg-teal-700 px-3 py-2 text-xs font-bold text-white hover:bg-teal-800">
+                                <Icon Name="Eye" Class="h-4 w-4" /> @L.Tr("Voir fiche C1", "عرض البطاقة")
+                            </button>
+                            @if (canManageEquipment && item.AccountingState != "Decommissioned")
+                            {
+                                <button type="button" @onclick="() => OpenC12(item)" class="flex items-center justify-center gap-2 rounded-lg bg-slate-100 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-200">
+                                    <Icon Name="ArrowRightLeft" Class="h-4 w-4" /> @L.Tr("Distribuer", "توزيع")
+                                </button>
+                            }
+                        </div>
+                    </article>
+                }
+            </div>
+        }
+    }
+
+    @* Detailed table keeps the full set of row actions. *@
+    <div class="@($"bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden {(viewMode == "cards" ? "hidden" : "")}")">
+        <div class="overflow-x-auto">
+            <table class="w-full text-right text-xs">
+                <thead class="bg-slate-50 text-slate-700 font-bold border-b border-slate-200 uppercase tracking-wider">
+                    <tr>
+                        <th class="py-3.5 px-3 text-center w-8 no-print">
+                            <input type="checkbox" checked="@(items.Count > 0 && items.All(i => selectedIds.Contains(i.Id)))" @onchange="ToggleAll"
+                                   class="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
+                                   title="@L.Tr("Sélectionner tous les équipements", "تحديد كل الأجهزة")" />
+                        </th>
+                        <SortableTableHeader Column="inventory_number" Label="@L.Tr("N° Inventaire", "رقم الجرد")" SortBy="@sortBy" SortDirection="@sortDirection" OnSort="ToggleSort" Class="py-3.5 px-4" />
+                        <SortableTableHeader Column="designation" Label="@L.Tr("Désignation", "التسمية")" SortBy="@sortBy" SortDirection="@sortDirection" OnSort="ToggleSort" Class="py-3.5 px-4" />
+                        <SortableTableHeader Column="category" Label="@L.Tr("Catégorie", "الصنف")" SortBy="@sortBy" SortDirection="@sortDirection" OnSort="ToggleSort" Class="py-3.5 px-4" />
+                        <SortableTableHeader Column="brand_model" Label="@L.Tr("Marque / Modèle", "العلامة والنموذج")" SortBy="@sortBy" SortDirection="@sortDirection" OnSort="ToggleSort" Class="py-3.5 px-4" />
+                        <SortableTableHeader Column="serial_number" Label="@L.Tr("N° Série", "الرقم التسلسلي")" SortBy="@sortBy" SortDirection="@sortDirection" OnSort="ToggleSort" Class="py-3.5 px-4" />
+                        <SortableTableHeader Column="logistic_state" Label="@L.Tr("Situation logistique", "الوضعية اللوجستية")" SortBy="@sortBy" SortDirection="@sortDirection" OnSort="ToggleSort" Align="center" Class="py-3.5 px-4 text-center" />
+                        <SortableTableHeader Column="technical_state" Label="@L.Tr("État technique", "الحالة التقنية")" SortBy="@sortBy" SortDirection="@sortDirection" OnSort="ToggleSort" Align="center" Class="py-3.5 px-4 text-center" />
+                        <SortableTableHeader Column="custodian_unit" Label="@L.Tr("Structure / Détenteur", "الوحدة الحائزة")" SortBy="@sortBy" SortDirection="@sortDirection" OnSort="ToggleSort" Class="py-3.5 px-4" />
+                        <SortableTableHeader Column="location" Label="@L.Tr("Emplacement", "مكان التواجد")" SortBy="@sortBy" SortDirection="@sortDirection" OnSort="ToggleSort" Class="py-3.5 px-4" />
+                        <th class="table-sticky-actions py-3.5 px-4 text-center no-print">@L.Tr("Actions", "إجراءات")</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                    @if (loading)
+                    {
+                        <tr><td colspan="11" class="py-12 text-center text-slate-400 font-bold">@L.Tr("Chargement du registre...", "جاري تحميل سجل الأجهزة...")</td></tr>
+                    }
+                    else if (items.Count == 0)
+                    {
+                        <tr><td colspan="11" class="py-12 text-center text-slate-400 font-semibold">@L.Tr("Aucun équipement ne correspond aux critères de recherche", "لا يوجد عتاد يطابق معايير البحث")</td></tr>
+                    }
+                    else
+                    {
+                        foreach (var eq in items)
+                        {
+                            var item = eq;
+                            var lot = EquipmentView.Lot(item, L.IsAr);
+                            var location = EquipmentView.Location(item, L.IsAr);
+                            <tr @key="item.Id" class="@($"hover:bg-slate-50/80 transition-colors {(selectedIds.Contains(item.Id) ? "bg-emerald-50/40" : "")}")">
+                                <td class="py-3 px-3 text-center no-print">
+                                    <input type="checkbox" checked="@selectedIds.Contains(item.Id)" @onchange="e => ToggleSelected(item.Id, e)"
+                                           class="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer" />
+                                </td>
+                                <td class="py-3 px-4 font-mono font-bold text-emerald-800">
+                                    <div>@item.InventoryNumber</div>
+                                    @if (!string.IsNullOrEmpty(item.ParentLotNumber))
+                                    {
+                                        <span class="text-[10px] px-1.5 py-0.2 rounded font-bold bg-blue-100 text-blue-800 border border-blue-200 block w-fit mt-0.5" title="@(L.IsAr ? $"مقتطع من الحزمة: {item.ParentLotNumber}" : $"Extrait du lot : {item.ParentLotNumber}")">
+                                            @(L.IsAr ? $"أصل: Lot {item.ParentLotNumber}" : $"Origine : Lot {item.ParentLotNumber}")
+                                        </span>
+                                    }
+                                </td>
+                                <td class="py-3 px-4 font-semibold text-slate-900">
+                                    <div>@item.Designation</div>
+                                    @if (!string.IsNullOrEmpty(item.ParentLotNumber))
+                                    {
+                                        <span class="text-[10px] text-blue-700 font-normal block mt-0.5">@(L.IsAr ? $"(مقتطع من الحزمة: {item.ParentLotNumber})" : $"(Extrait du lot : {item.ParentLotNumber})")</span>
+                                    }
+                                </td>
+                                <td class="py-3 px-4 text-slate-600">@EquipmentView.Category(item, L.IsAr)</td>
+                                <td class="py-3 px-4 text-slate-600 font-mono text-[11px]">@(string.IsNullOrEmpty(item.Brand) && string.IsNullOrEmpty(item.Model) ? "—" : $"{item.Brand} {item.Model}")</td>
+                                <td class="py-3 px-4 text-[11px]">
+                                    <span class="font-mono font-bold text-slate-700">@(EquipmentView.First(item.SerialNumber) ?? "—")</span>
+                                    @if (lot.IsIncomplete)
+                                    {
+                                        <div class="mt-1 flex flex-col gap-0.5">
+                                            <span class="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 font-black text-amber-950 border border-amber-300 text-[10px] w-fit shadow-2xs" title="@lot.TooltipText">
+                                                <Icon Name="AlertTriangle" Class="h-3 w-3 text-amber-700 shrink-0" />
+                                                @(L.IsAr ? $"Lot منقوص ({lot.ActiveCount}/{lot.TotalCount})" : $"Lot incomplet ({lot.ActiveCount}/{lot.TotalCount})")
+                                            </span>
+                                            @if (!string.IsNullOrEmpty(lot.DetachedSummary))
+                                            {
+                                                <span class="text-[9.5px] text-amber-900 font-bold bg-amber-50 px-1.5 py-0.2 rounded border border-amber-200 w-fit" title="@(L.IsAr ? $"المكوّنات المقتطعة: {lot.DetachedSummary}" : $"Composants détachés : {lot.DetachedSummary}")">
+                                                    @(L.IsAr ? $"مقتطع: {lot.DetachedSummary}" : $"Détaché : {lot.DetachedSummary}")
+                                                </span>
+                                            }
+                                        </div>
+                                    }
+                                    else if (lot.IsLot)
+                                    {
+                                        <span class="mt-1 inline-flex items-center gap-1 rounded-full bg-teal-100 px-2 py-0.5 font-black text-teal-900 border border-teal-300 text-[10px]">
+                                            <Icon Name="Cpu" Class="h-3 w-3" />
+                                            @(L.IsAr ? $"حزمة مركبة ({lot.ActiveCount} مكوّنات)" : $"Lot composite ({lot.ActiveCount} composants)")
+                                        </span>
+                                    }
+                                </td>
+                                <td class="py-3 px-4 text-center"><StateBadge Kind="logistic" State="@item.LogisticState" /></td>
+                                <td class="py-3 px-4 text-center"><StateBadge Kind="technical" State="@item.TechnicalState" /></td>
+                                <td class="py-3 px-4 text-slate-700 font-medium">@EquipmentView.Custodian(item, L.IsAr)</td>
+                                <td class="py-3 px-4 text-center"><span class="@($"px-2.5 py-0.5 rounded-full text-[11px] font-bold {EquipmentView.LocationBadgeClass(location)}")">@(EquipmentView.First(location) ?? "—")</span></td>
+                                <td class="table-sticky-actions py-3 px-4 text-center no-print">
+                                    <div class="flex items-center justify-center space-x-1 space-x-reverse">
+                                        <button type="button" @onclick="() => detailEquipment = item" class="p-1.5 text-slate-600 hover:text-emerald-700 hover:bg-slate-100 rounded-lg"
+                                                title="@L.Tr("Voir fiche C1 et historique", "عرض بطاقة التعريف وسجل الحركات")">
+                                            <Icon Name="Eye" Class="h-4 w-4" />
+                                        </button>
+                                        @* Transfer (C12) *@
+                                        @if (canManageEquipment && item.AccountingState != "Decommissioned")
+                                        {
+                                            <button type="button" @onclick="() => OpenC12(item)" class="p-1.5 text-blue-600 hover:bg-blue-50 rounded-lg"
+                                                    title="@L.Tr("Distribution interne (C12)", "تحويل وتوزيع داخلي (C12)")">
+                                                <Icon Name="ArrowRightLeft" Class="h-4 w-4" />
+                                            </button>
+                                        }
+                                        @* Maintenance workflow: bon de dépôt → interne → C7 externe → enlèvement / réforme *@
+                                        @if (canRepair && item.AccountingState != "Decommissioned" && item.TechnicalState != "NotRepairable")
+                                        {
+                                            if (item.LogisticState is not ("InInternalRepair" or "InExternalRepair"))
+                                            {
+                                                <a href="@($"/maintenance?equipmentId={Uri.EscapeDataString(item.Id)}")" class="p-1.5 text-amber-600 hover:bg-amber-50 rounded-lg"
+                                                   title="@L.Tr("Déposer en maintenance (bon de dépôt)", "إيداع في الصيانة (وصل الإيداع)")">
+                                                    <Icon Name="Wrench" Class="h-4 w-4" />
+                                                </a>
+                                            }
+                                            else
+                                            {
+                                                <a href="/maintenance" class="p-1.5 text-emerald-600 hover:bg-emerald-50 rounded-lg" title="@L.Tr("Suivre le dossier de maintenance", "متابعة ملف الصيانة")">
+                                                    <Icon Name="RotateCcw" Class="h-4 w-4" />
+                                                </a>
+                                            }
+                                        }
+                                        @* Clone / Duplicate *@
+                                        @if (canManageEquipment)
+                                        {
+                                            <button type="button" @onclick="() => OpenClone(item)" class="p-1.5 text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
+                                                    title="@L.Tr("Dupliquer comme matériel similaire", "إدخال عتاد مثيل (نسخ المواصفات لنفس الصنف/الدفعة)")">
+                                                <Icon Name="Copy" Class="h-4 w-4" />
+                                            </button>
+                                        }
+                                        @if (canManageEquipment)
+                                        {
+                                            <button type="button" @onclick="() => OpenEdit(item)" class="p-1.5 text-slate-500 hover:bg-slate-100 rounded-lg" title="@L.Tr("Modifier les détails", "تعديل التفاصيل")">
+                                                <Icon Name="Edit" Class="h-4 w-4" />
+                                            </button>
+                                        }
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <div class="p-4 bg-slate-50 border-t border-slate-200 text-xs text-slate-500 flex justify-between items-center">
+            <span>@L.Tr("Nombre d’équipements affichés :", "عدد الأجهزة المعروضة:") <b>@totalItems</b></span>
+            <span>@L.Tr("Le matériel peut être importé sans O.M ni C11, puis rattaché ultérieurement depuis les acquisitions", "يمكن استيراد العتاد دون OM وC11 ثم إضافته إلى السندات لاحقًا من صفحة الاقتناءات")</span>
+        </div>
+    </div>
+
+    @if (totalItems > PageSize)
+    {
+        var pages = (int)Math.Ceiling(totalItems / (double)PageSize);
+        <nav class="no-print flex items-center justify-center gap-3 rounded-2xl border border-slate-200 bg-white p-3 text-sm font-bold text-slate-700" aria-label="صفحات العتاد">
+            <button type="button" disabled="@(listPage <= 1 || loading)" @onclick="() => GoToPage(listPage - 1)" class="rounded-lg border border-slate-200 px-3 py-1.5 text-teal-800 disabled:opacity-40">@L.Tr("Précédent", "السابق")</button>
+            <span>@listPage / @pages</span>
+            <button type="button" disabled="@(listPage >= pages || loading)" @onclick="() => GoToPage(listPage + 1)" class="rounded-lg border border-slate-200 px-3 py-1.5 text-teal-800 disabled:opacity-40">@L.Tr("Suivant", "التالي")</button>
+        </nav>
+    }
+
+    @if (editEquipment is not null)
+    {
+        <EquipmentEditModal Equipment="editEquipment" Form="editForm" Categories="refs.Categories" Saving="submitting"
+                            OnClose="() => editEquipment = null" OnSubmit="SubmitEditAsync" />
+    }
+
+    @if (detailEquipment is not null)
+    {
+        @if (canManageEquipment)
+        {
+            <EquipmentDetailModal Equipment="detailEquipment" Categories="refs.Categories" CanManage="true"
+                                  OnClose="() => detailEquipment = null" OnClone="OpenClone" OnUpdated="LoadDataAsync" />
+        }
+        else
+        {
+            <EquipmentDetailModal Equipment="detailEquipment" Categories="refs.Categories" OnClose="() => detailEquipment = null" />
+        }
+    }
+
+    @if (showBatchLabelsModal)
+    {
+        <BatchLabelsModal Items="labelItems" Organization="organization" OnClose="() => showBatchLabelsModal = false" />
+    }
+
+    @if (showFicheU1Modal)
+    {
+        <FicheU1Modal DefaultUnitId="@(string.IsNullOrEmpty(selectedUnit) ? null : selectedUnit)" OnClose="() => showFicheU1Modal = false" />
+    }
+
+    @if (showImportModal)
+    {
+        <EquipmentImportModal Categories="refs.Categories" Units="refs.Units" Locations="refs.Locations"
+                              OnImportSuccess="OnImportSuccess" OnClose="() => showImportModal = false" />
+    }
+
+    @if (showC11Modal)
+    {
+        <C11BatchModal @key="c11Version" Categories="refs.Categories" Units="refs.Units" Locations="refs.Locations"
+                       ClonedSource="clonedSource" Submitting="submitting"
+                       OnClose="CloseC11" OnSubmit="SubmitC11Async" />
+    }
+
+    @if (showC12Modal)
+    {
+        <C12DistributionModal @key="c12Version" Units="refs.Units" Locations="refs.Locations" PageItems="items"
+                              SingleEquipment="c12Single" SelectedIds="c12SelectedIds" Submitting="submitting"
+                              OnClose="() => showC12Modal = false" OnSubmit="SubmitC12Async" OnError="ShowError" />
+    }
+</div>

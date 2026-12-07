@@ -1,0 +1,295 @@
+@* Barre latérale et en-tête mobile (ex-components/Navbar.jsx). Composant interactif : accordéons,
+   compteurs rafraîchis après chaque opération (IDataChangeNotifier), lien actif selon l'URL. *@
+@implements IDisposable
+@using GEMI.Modules.Organisation.Contracts
+@using GEMI.Modules.Organisation.Contracts.Dtos
+@using GEMI.SharedKernel.Dashboard
+@using GEMI.SharedKernel.Events
+@using Microsoft.AspNetCore.WebUtilities
+@inject NavigationManager Nav
+@inject IDispatcher Dispatcher
+@inject ICurrentUser CurrentUser
+@inject IDataChangeNotifier DataChanges
+@inject LanguageState L
+
+<aside class="app-sidebar no-print" aria-label="@L.Tr("Navigation principale", "التنقل الرئيسي")">
+    <a href="/" class="app-brand">
+        <span class="app-brand-mark">
+            <img src="/images/gemi-icon.png" alt="" width="48" height="48" />
+        </span>
+        <span class="min-w-0">
+            <strong class="block text-lg tracking-[.12em] text-white">LOGECI</strong>
+            <small class="app-brand-subtitle text-slate-300">@L.T("appName")</small>
+        </span>
+    </a>
+
+    <div class="px-5 pb-2 pt-5 text-[12px] font-bold uppercase tracking-[.14em] text-slate-400">
+        @L.Tr("Espace de travail", "مساحة العمل")
+    </div>
+
+    <nav class="app-sidebar-nav space-y-1.5 px-3">
+        @* 1. TABLEAU DE BORD *@
+        <a href="/" class="app-nav-link flex items-center justify-between !py-2.5 !min-h-0 @(Path == "/" ? "is-active" : "")">
+            <div class="flex items-center gap-2.5">
+                <Icon Name="LayoutDashboard" Class="h-5 w-5 shrink-0 text-teal-400" />
+                <span>@L.Tr("Tableau de bord", "لوحة القيادة")</span>
+            </div>
+        </a>
+
+        @* 2. ACQUISITIONS *@
+        <a href="/acquisitions" class="app-nav-link flex items-center justify-between !py-2.5 !min-h-0 @(Path == "/acquisitions" ? "is-active" : "")">
+            <div class="flex items-center gap-2.5">
+                <Icon Name="PackagePlus" Class="h-5 w-5 shrink-0 text-emerald-400" />
+                <span>@L.Tr("Acquisitions", "تحقيق العتاد والمستهلكات")</span>
+            </div>
+        </a>
+
+        @* 3. CREATION DOCUMENTS *@
+        <div class="rounded-2xl border border-white/5 bg-white/[0.02] overflow-hidden">
+            <button type="button" @onclick='() => Toggle("documents")'
+                    class="w-full flex items-center justify-between px-3.5 py-3 text-[14px] font-bold transition-colors @(Path == "/documents" ? "text-teal-300 bg-white/10" : "text-slate-200 hover:bg-white/5")">
+                <div class="flex items-center gap-2.5">
+                    <Icon Name="FileText" Class="h-4 w-4 text-emerald-400 shrink-0" />
+                    <span class="font-black">@L.Tr("Création documents", "إنشاء السندات والوثائق")</span>
+                </div>
+                <Icon Name="ChevronDown" Class="@($"h-3.5 w-3.5 text-slate-400 transition-transform duration-200 {(open["documents"] ? "rotate-180" : "")}")" />
+            </button>
+            @if (open["documents"])
+            {
+                <div class="ps-5 pe-2 pb-2 pt-1.5 space-y-1.5 border-t border-white/5">
+                    @DocLink("C12", "bg-emerald-700", "fill-emerald-400 text-emerald-400", "Bons C12 Distribution / Réintégration", "سندات C12 توزيع / استرجاع")
+                    @DocLink("C11", "bg-blue-700", "fill-blue-400 text-blue-400", "Bons d’Entrée C11", "سندات الإدخال C11")
+                    @DocLink("C7", "bg-amber-700", "fill-amber-400 text-amber-400", "Ordres de Réparation C7", "أوامر الإصلاح C7")
+                    @DocLink("journal_c13", "bg-teal-700", "fill-teal-300 text-teal-300", "Journal des mouvements C13", "دفتر حركة المواد C13")
+                    @DocLink("all", "bg-slate-700", "fill-slate-400 text-slate-400", "Tous les documents", "كافة السندات والوثائق")
+                </div>
+            }
+        </div>
+
+        @* 4. MAINTENANCE *@
+        <a href="/maintenance" class="app-nav-link flex items-center justify-between !py-2.5 !min-h-0 @(Path == "/maintenance" ? "is-active" : "")">
+            <div class="flex items-center gap-2.5">
+                <Icon Name="Wrench" Class="h-5 w-5 shrink-0 text-amber-400" />
+                <span>@L.Tr("Maintenance", "الصيانة والتصليح")</span>
+            </div>
+        </a>
+
+        @* 5. INVENTAIRE MAGASIN *@
+        <div class="rounded-2xl border border-white/5 bg-white/[0.02] overflow-hidden">
+            <button type="button" @onclick='() => Toggle("magasin")'
+                    class="w-full flex items-center justify-between px-3.5 py-3 text-[14px] font-bold transition-colors @(Path == "/inventory" && Category != "distributed" ? "text-teal-300 bg-white/10" : "text-slate-200 hover:bg-white/5")">
+                <div class="flex items-center gap-2.5">
+                    <Icon Name="Warehouse" Class="h-4 w-4 text-teal-400 shrink-0" />
+                    <span class="font-black">@L.Tr("Inventaire Magasin", "جرد المخزن")</span>
+                </div>
+                <div class="flex items-center gap-1.5">
+                    <span class="rounded-full bg-teal-500/20 px-2 py-0.5 text-[12px] font-mono font-black text-teal-300 border border-teal-500/30">@(counts.MagasinEquipment + counts.MagasinConsumables)</span>
+                    <Icon Name="ChevronDown" Class="@($"h-3.5 w-3.5 text-slate-400 transition-transform duration-200 {(open["magasin"] ? "rotate-180" : "")}")" />
+                </div>
+            </button>
+            @if (open["magasin"])
+            {
+                <div class="ps-5 pe-2 pb-2 pt-1.5 space-y-1.5 border-t border-white/5">
+                    @InventoryLink("magasin", "equipment", "bg-teal-700", "Monitor", "text-teal-300", "Équipements en magasin", "عتاد المخزن", counts.MagasinEquipment)
+                    @InventoryLink("magasin", "consumables", "bg-teal-700", "PackageOpen", "text-blue-300", "Références de consommables", "أصناف المستهلكات بالمخزن", counts.MagasinConsumables)
+                </div>
+            }
+        </div>
+
+        @* 6. DISTRIBUES *@
+        <div class="rounded-2xl border border-white/5 bg-white/[0.02] overflow-hidden">
+            <button type="button" @onclick='() => Toggle("distributed")'
+                    class="w-full flex items-center justify-between px-3.5 py-3 text-[14px] font-bold transition-colors @(Path == "/inventory" && Category == "distributed" ? "text-amber-300 bg-white/10" : "text-slate-200 hover:bg-white/5")">
+                <div class="flex items-center gap-2.5">
+                    <Icon Name="ArrowRightLeft" Class="h-4 w-4 text-amber-400 shrink-0" />
+                    <span class="font-black">@L.Tr("Distribués", "المواد الموزعة")</span>
+                </div>
+                <div class="flex items-center gap-1.5">
+                    <span class="rounded-full bg-amber-500/20 px-2 py-0.5 text-[12px] font-mono font-black text-amber-300 border border-amber-500/30">@(counts.DistributedEquipment + counts.DistributedConsumables)</span>
+                    <Icon Name="ChevronDown" Class="@($"h-3.5 w-3.5 text-slate-400 transition-transform duration-200 {(open["distributed"] ? "rotate-180" : "")}")" />
+                </div>
+            </button>
+            @if (open["distributed"])
+            {
+                <div class="ps-5 pe-2 pb-2 pt-1.5 space-y-1.5 border-t border-white/5">
+                    @InventoryLink("distributed", "equipment", "bg-amber-600", "Monitor", "text-amber-300", "Équipements distribués", "عتاد موزع في الخدمة", counts.DistributedEquipment)
+                    @InventoryLink("distributed", "consumables", "bg-amber-600", "PackageOpen", "text-purple-300", "Consommables distribués", "مستهلكات موزعة", counts.DistributedConsumables)
+                </div>
+            }
+        </div>
+
+        @* 7. ETATS DE SORTIE *@
+        <a href="/reports" class="app-nav-link flex items-center justify-between !py-2.5 !min-h-0 @(Path == "/reports" ? "is-active" : "")">
+            <div class="flex items-center gap-2.5">
+                <Icon Name="FileDown" Class="h-5 w-5 shrink-0 text-rose-300" />
+                <span>@L.Tr("États de sortie", "الكشوف والحالات (PDF)")</span>
+            </div>
+        </a>
+
+        @* 8. ADMINISTRATION ET PARAMETRES *@
+        <div class="rounded-2xl border border-white/5 bg-white/[0.02] overflow-hidden">
+            <button type="button" @onclick='() => Toggle("admin")'
+                    class="w-full flex items-center justify-between px-3.5 py-3 text-[14px] font-bold transition-colors @(IsAdminArea ? "text-teal-300 bg-white/10" : "text-slate-200 hover:bg-white/5")">
+                <div class="flex items-center gap-2.5">
+                    <Icon Name="SlidersHorizontal" Class="h-4 w-4 text-slate-300 shrink-0" />
+                    <span class="font-black">@L.Tr("Administration & Paramètres", "الإدارة والإعدادات")</span>
+                </div>
+                <Icon Name="ChevronDown" Class="@($"h-3.5 w-3.5 text-slate-400 transition-transform duration-200 {(open["admin"] ? "rotate-180" : "")}")" />
+            </button>
+            @if (open["admin"])
+            {
+                <div class="ps-5 pe-2 pb-2 pt-1.5 space-y-1.5 border-t border-white/5">
+                    @AdminLink("/administration", "Users", "text-slate-300", "Utilisateurs, Sécurité & Audit", "المستخدمون، الأمان وسجل التدقيق")
+                    @AdminLink("/settings", "Settings", "text-slate-300", "Structures, Services & Paramètres", "الهياكل، المصالح والإعدادات")
+                    @AdminLink("/import", "FileSpreadsheet", "text-cyan-300", "Importation & Modèles", "الاستيراد ونماذج الوثائق")
+                </div>
+            }
+        </div>
+    </nav>
+
+    <div class="mt-auto space-y-3 px-4 pb-5 pt-3">
+        @if (profile is not null)
+        {
+            <div class="rounded-2xl border border-white/10 bg-white/[.05] p-3 text-xs text-slate-300">
+                <Icon Name="Building2" Class="mb-2 h-4 w-4 text-teal-300" />
+                <div class="line-clamp-2 font-semibold text-white">@profile.Label("institution_name", L.IsAr)</div>
+                <div class="mt-1 line-clamp-2 text-slate-400">@profile.Label("managing_service", L.IsAr)</div>
+            </div>
+        }
+
+        <div class="app-user-row">
+            <span class="app-avatar">@Initial</span>
+            <span class="min-w-0 flex-1">
+                <strong class="block truncate text-xs text-white">@(CurrentUser.DisplayName ?? CurrentUser.Username ?? "…")</strong>
+                <small class="text-[10px] text-slate-400">@(CurrentUser.Role == "ADMIN" ? L.T("adminRole") : L.T("userRole"))</small>
+            </span>
+            <form method="post" action="/logout" class="contents">
+                <button type="submit" class="app-icon-button" title="@L.T("logout")" aria-label="@L.T("logout")">
+                    <Icon Name="LogOut" Class="h-4 w-4" />
+                </button>
+            </form>
+        </div>
+
+        <button type="button" onclick="gemi.toggleLanguage()" class="app-language-button"
+                aria-label="@L.Tr("الانتقال إلى العربية", "Passer en français")">
+            <Icon Name="Languages" Class="h-4 w-4" /> @L.T("switchLanguage")
+        </button>
+    </div>
+</aside>
+
+@* En-tête mobile *@
+<header class="app-mobile-header no-print">
+    <a href="/" class="flex items-center gap-2 font-black tracking-wider text-white">
+        <span class="app-brand-mark !h-9 !w-9"><img src="/images/gemi-icon.png" alt="" width="36" height="36" /></span> LOGECI
+    </a>
+    <div class="flex items-center gap-2">
+        <button type="button" onclick="gemi.toggleLanguage()" class="app-icon-button" aria-label="@L.Tr("الانتقال إلى العربية", "Passer en français")">
+            <Icon Name="Languages" Class="h-4 w-4" />
+        </button>
+        <form method="post" action="/logout" class="contents">
+            <button type="submit" class="app-icon-button" aria-label="@L.T("logout")"><Icon Name="LogOut" Class="h-4 w-4" /></button>
+        </form>
+    </div>
+    <nav class="app-mobile-nav" aria-label="@L.Tr("Navigation principale", "التنقل الرئيسي")">
+        <a href="/" class="app-nav-link @(Path == "/" ? "is-active" : "")"><Icon Name="LayoutDashboard" Class="h-4 w-4" /><span>@L.Tr("Tableau de bord", "الرئيسية")</span></a>
+        <a href="/documents" class="app-nav-link @(Path == "/documents" ? "is-active" : "")"><Icon Name="FileText" Class="h-4 w-4" /><span>@L.Tr("Documents", "السندات")</span></a>
+        <a href="/inventory?category=magasin" class="app-nav-link @(Path == "/inventory" && Category != "distributed" ? "is-active" : "")"><Icon Name="Warehouse" Class="h-4 w-4" /><span>@L.Tr("Magasin", "المخزن")</span></a>
+        <a href="/inventory?category=distributed" class="app-nav-link @(Path == "/inventory" && Category == "distributed" ? "is-active" : "")"><Icon Name="ArrowRightLeft" Class="h-4 w-4" /><span>@L.Tr("Distribués", "الموزع")</span></a>
+        <a href="/reports" class="app-nav-link @(Path == "/reports" ? "is-active" : "")"><Icon Name="FileDown" Class="h-4 w-4" /><span>@L.Tr("États", "الكشوف")</span></a>
+        <a href="/administration" class="app-nav-link @(Path == "/administration" ? "is-active" : "")"><Icon Name="Users" Class="h-4 w-4" /><span>@L.Tr("Administration", "الإدارة")</span></a>
+    </nav>
+</header>
+
+@code {
+    private readonly Dictionary<string, bool> open = new() { ["magasin"] = true, ["distributed"] = false, ["documents"] = false, ["admin"] = false };
+    private NavigationCounts counts = new();
+    private OrganizationProfileDto? profile;
+
+    private Uri CurrentUri => new(Nav.Uri);
+    private string Path => CurrentUri.AbsolutePath.TrimEnd('/') is { Length: > 0 } p ? p.ToLowerInvariant() : "/";
+    private Dictionary<string, Microsoft.Extensions.Primitives.StringValues> Query => QueryHelpers.ParseQuery(CurrentUri.Query);
+    private string? Category => Query.TryGetValue("category", out var v) ? v.ToString() : null;
+    private string? TypeParam => Query.TryGetValue("type", out var v) ? v.ToString() : null;
+    private bool IsAdminArea => Path is "/administration" or "/settings" or "/import";
+    private string Initial => (CurrentUser.DisplayName ?? CurrentUser.Username ?? "U") is { Length: > 0 } n ? n[..1] : "U";
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Groupe ouvert par défaut selon la page courante (initialOpenGroups).
+        if (Path == "/inventory")
+        {
+            open["magasin"] = Category != "distributed";
+            open["distributed"] = Category == "distributed";
+        }
+        else if (Path == "/documents") open["documents"] = true;
+        else if (IsAdminArea) open["admin"] = true;
+
+        DataChanges.Changed += OnDataChanged;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        (counts, profile) = await Dispatcher.RunAsync(async sp =>
+        {
+            var result = new NavigationCounts();
+            foreach (var provider in sp.GetServices<INavigationCountProvider>())
+            {
+                await provider.ContributeAsync(result);
+            }
+            return (result, await sp.GetRequiredService<IOrganisationApi>().GetProfileAsync());
+        });
+    }
+
+    private void OnDataChanged(string area) => _ = InvokeAsync(async () =>
+    {
+        await LoadAsync();
+        StateHasChanged();
+    });
+
+    private void Toggle(string group) => open[group] = !open[group];
+
+    private bool IsDocActive(string type)
+    {
+        if (Path != "/documents") return false;
+        var urlType = TypeParam ?? "";
+        if (type == "all") return urlType is "" or "all";
+        if (type == "journal_c13") return urlType is "journal_c13" or "C13";
+        return urlType == type;
+    }
+
+    private bool IsInventoryActive(string category, string type) =>
+        Path == "/inventory" && (Category ?? "magasin") == category && (TypeParam ?? "all") == type;
+
+    private RenderFragment DocLink(string type, string activeBg, string dotClass, string fr, string ar) => __builder =>
+    {
+        <a href="/documents?type=@type"
+           class="flex items-center gap-2 px-3 py-2 rounded-xl text-[13.5px] font-semibold transition-colors @(IsDocActive(type) ? $"{activeBg} text-white font-black shadow-xs" : "text-slate-300 hover:text-white hover:bg-white/5")">
+            <Icon Name="Circle" Class="@($"h-2 w-2 {dotClass} shrink-0")" />
+            <span>@L.Tr(fr, ar)</span>
+        </a>
+    };
+
+    private RenderFragment InventoryLink(string category, string type, string activeBg, string icon, string iconClass, string fr, string ar, int count) => __builder =>
+    {
+        <a href="/inventory?category=@category&type=@type"
+           class="flex items-center justify-between px-3 py-2 rounded-xl text-[13.5px] font-semibold transition-colors @(IsInventoryActive(category, type) ? $"{activeBg} text-white font-black shadow-xs" : "text-slate-300 hover:text-white hover:bg-white/5")">
+            <div class="flex items-center gap-2">
+                <Icon Name="@icon" Class="@($"h-4 w-4 {iconClass} shrink-0")" />
+                <span>@L.Tr(fr, ar)</span>
+            </div>
+            <span class="text-[12px] font-mono font-bold opacity-90">@count</span>
+        </a>
+    };
+
+    private RenderFragment AdminLink(string href, string icon, string iconClass, string fr, string ar) => __builder =>
+    {
+        <a href="@href"
+           class="flex items-center gap-2 px-3 py-2 rounded-xl text-[13.5px] font-semibold transition-colors @(Path == href ? "bg-teal-700 text-white font-black shadow-xs" : "text-slate-300 hover:text-white hover:bg-white/5")">
+            <Icon Name="@icon" Class="@($"h-4 w-4 {iconClass} shrink-0")" />
+            <span>@L.Tr(fr, ar)</span>
+        </a>
+    };
+
+    public void Dispose() => DataChanges.Changed -= OnDataChanged;
+}

@@ -1,0 +1,825 @@
+@* Paramètres : structures, personnel, identité de l'installation, magasins, catégories, grades (ex-app/settings/page.jsx). *@
+@* L'onglet « SQL Server & synchronisation » n'existe plus : SQL Server est désormais la base de travail. *@
+@implements IDisposable
+@using GEMI.Modules.Organisation.Core.Features.Settings
+@using GEMI.Modules.Organisation.Contracts.Extensibility
+@using GEMI.SharedKernel.Events
+@using GEMI.SharedKernel.Security
+@using Microsoft.JSInterop
+@inject IDispatcher Dispatcher
+@inject ICurrentUser CurrentUser
+@inject ConfirmService Confirm
+@inject IDataChangeNotifier DataChanges
+@inject IJSRuntime JS
+
+<ConfirmHost />
+<div class="space-y-6">
+    @* Page Header *@
+    <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
+        <div>
+            <div class="flex items-center space-x-3 space-x-reverse">
+                <div class="h-10 w-10 rounded-xl bg-[#0f2744] text-white flex items-center justify-center">
+                    <Icon Name="Settings" Class="h-5 w-5 text-emerald-400" />
+                </div>
+                <div>
+                    <h1 class="text-2xl font-black text-slate-800">@Tr("Structures, Services & Paramètres", "الهياكل، المصالح والإعدادات")</h1>
+                    <p class="text-sm text-slate-500 font-medium">
+                        @Tr("Identité de l’établissement, arborescence des structures, magasins, catégories et grades militaires",
+                            "إعدادات هوية المؤسسة والمصلحة، الهيكل التنظيمي الشجري للمصالح، المخازن، الأصناف والرتب")
+                    </p>
+                </div>
+            </div>
+        </div>
+        <button @onclick="LoadAsync" class="flex items-center space-x-2 space-x-reverse px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-sm font-semibold transition-colors">
+            <Icon Name="RefreshCw" Class="@($"h-4 w-4 {(loading ? "animate-spin" : "")}")" />
+            <span>@Tr("Actualiser", "تحديث البيانات")</span>
+        </button>
+    </div>
+
+    @* Global Feedback Toast *@
+    @if (!string.IsNullOrEmpty(feedbackMessage))
+    {
+        <div class="@($"p-4 rounded-xl flex items-center space-x-3 space-x-reverse text-sm font-bold shadow-md transition-all {(feedbackType == "success" ? "bg-emerald-50 text-emerald-800 border border-emerald-200" : "bg-rose-50 text-rose-800 border border-rose-200")}")">
+            @if (feedbackType == "success")
+            {
+                <Icon Name="CheckCircle" Class="h-5 w-5 text-emerald-600" />
+            }
+            else
+            {
+                <Icon Name="AlertCircle" Class="h-5 w-5 text-rose-600" />
+            }
+            <span>@feedbackMessage</span>
+        </div>
+    }
+
+    @* Tabs navigation *@
+    <div class="flex border-b border-slate-200 bg-white rounded-t-2xl px-4 overflow-x-auto shadow-sm settings-tab-strip" role="tablist" aria-label="@Tr("Rubriques des paramètres", "أقسام الإعدادات")">
+        @foreach (var tab in Tabs)
+        {
+            var isActive = activeTab == tab.Id;
+            <button @onclick="() => activeTab = tab.Id" role="tab" aria-selected="@(isActive ? "true" : "false")"
+                    class="@($"flex items-center space-x-2 space-x-reverse px-4 py-3.5 text-sm font-bold border-b-2 whitespace-nowrap transition-all {(isActive ? "border-emerald-600 text-emerald-700 bg-emerald-50/40" : "border-transparent text-slate-600 hover:text-slate-900 hover:border-slate-300")}")">
+                <Icon Name="@tab.Icon" Class="@($"h-4 w-4 {(isActive ? "text-emerald-600" : "text-slate-400")}")" />
+                <span>@tab.Label</span>
+            </button>
+        }
+    </div>
+
+    @* Main Tab Panels *@
+    <div class="bg-white rounded-b-2xl p-6 shadow-sm border border-t-0 border-slate-200 min-h-[420px]">
+        @if (activeTab == "organization")
+        {
+            <form @onsubmit="SaveOrgAsync" class="w-full space-y-6">
+                <div class="border-b border-slate-200 pb-4">
+                    <h2 class="text-lg font-black text-slate-800 flex items-center space-x-2 space-x-reverse">
+                        <Icon Name="Building2" Class="h-5 w-5 text-emerald-600" />
+                        <span>@Tr("Identité de l’institution et du service de suivi", "بيانات المؤسسة والمصلحة المعنية بالمتابعة")</span>
+                    </h2>
+                    <p class="text-xs text-slate-500 mt-1">
+                        @Tr("Ce profil appartient à cette installation LOGECI. Il personnalise l’interface, les documents officiels et les impressions d’inventaire.",
+                            "هذا الملف خاص بهذه النسخة من LOGECI ويُشخّص الواجهة والسندات الرسمية ومطبوعات الجرد للمصلحة المستعملة.")
+                    </p>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+                    <div class="rounded-xl border border-blue-200 bg-blue-50 p-4 text-xs text-blue-900 md:col-span-2">
+                        @Tr("Chaque service installé sur un serveur ou un réseau distinct peut renseigner ici sa propre identité. Les documents déjà validés conservent leur instantané historique.",
+                            "يمكن لكل مصلحة تستعمل نسخة مستقلة عبر خادم أو شبكة مختلفة إدخال هويتها هنا. وتحتفظ السندات المعتمدة سابقًا بنسختها التاريخية.")
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-bold text-slate-700 mb-1.5">@Tr("Nom de l’institution (FR)", "اسم المؤسسة بالفرنسية") <span class="text-rose-500">*</span></label>
+                        <input type="text" required @bind="org.InstitutionNameFr" placeholder="École supérieure de guerre"
+                               class="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 text-sm font-medium" />
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-700 mb-1.5">@Tr("Nom de l’institution (AR)", "اسم المؤسسة بالعربية") <span class="text-rose-500">*</span></label>
+                        <input type="text" required dir="rtl" @bind="org.InstitutionNameAr" placeholder="المدرسة العليا الحربية"
+                               class="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 text-sm font-medium" />
+                    </div>
+                    <div class="md:col-span-2">
+                        <label class="block text-xs font-bold text-slate-700 mb-1.5">@Tr("Abréviation française de l’institution — imprimée sur C12", "اختصار المؤسسة بالفرنسية — يطبع في C12")</label>
+                        <input type="text" dir="ltr" value="@org.InstitutionAcronymFr" @onchange="e => org.InstitutionAcronymFr = (e.Value?.ToString() ?? string.Empty).ToUpperInvariant()" placeholder="E.S.G"
+                               class="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 text-sm font-mono font-black tracking-wider uppercase" />
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-700 mb-1.5">@Tr("Unité ou direction principale (FR)", "الوحدة أو المديرية الرئيسية بالفرنسية")</label>
+                        <input type="text" @bind="org.UnitNameFr" placeholder="Direction générale / État-major"
+                               class="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 text-sm font-medium" />
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-700 mb-1.5">@Tr("Unité ou direction principale (AR)", "الوحدة أو المديرية الرئيسية بالعربية")</label>
+                        <input type="text" dir="rtl" @bind="org.UnitNameAr" placeholder="المديرية العامة / قيادة الأركان"
+                               class="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 text-sm font-medium" />
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-700 mb-1.5">@Tr("Service chargé du suivi (FR)", "المصلحة المعنية بالمتابعة بالفرنسية") <span class="text-rose-500">*</span></label>
+                        <input type="text" required @bind="org.ManagingServiceFr" placeholder="Service des systèmes d’information"
+                               class="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 text-sm font-medium" />
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-700 mb-1.5">@Tr("Service chargé du suivi (AR)", "المصلحة المعنية بالمتابعة بالعربية") <span class="text-rose-500">*</span></label>
+                        <input type="text" required dir="rtl" @bind="org.ManagingServiceAr" placeholder="مصلحة منظومات الإعلام الآلي والاتصال"
+                               class="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 text-sm font-medium" />
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-700 mb-1.5">@Tr("Langue par défaut de cette installation", "اللغة الافتراضية لهذه النسخة")</label>
+                        <select @bind="org.LanguageCode" class="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:border-emerald-600 text-sm font-medium">
+                            <option value="fr">Français</option>
+                            <option value="ar">العربية</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-700 mb-1.5">@Tr("Dossier de stockage des sauvegardes locales", "مجلد حفظ النسخ الاحتياطية المحلية")</label>
+                        <input type="text" dir="ltr" @bind="org.BackupDirectory" placeholder="C:\LogeciBackups"
+                               class="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:border-emerald-600 text-sm font-mono" />
+                    </div>
+                </div>
+
+                <div class="flex justify-end pt-4 border-t border-slate-200">
+                    <button type="submit" disabled="@saving"
+                            class="flex items-center space-x-2 space-x-reverse px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold text-sm shadow-md shadow-emerald-700/20 transition-all active:scale-[0.98]">
+                        <Icon Name="Save" Class="h-4 w-4" />
+                        <span>@(saving ? Tr("Enregistrement...", "جاري الحفظ...") : Tr("Enregistrer l’identité", "حفظ هوية المؤسسة"))</span>
+                    </button>
+                </div>
+            </form>
+        }
+
+        @if (activeTab == "structures")
+        {
+            var tree = StructureTree;
+            <div class="space-y-4">
+                <div class="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 pb-3 border-b border-slate-200">
+                    <div>
+                        <h2 class="text-lg font-black text-slate-800 flex items-center gap-2">
+                            <Icon Name="Layers" Class="h-5 w-5 text-emerald-600" />
+                            <span>@Tr("Structures et services (Arborescence complète)", "الهيكل التنظيمي والمصالح (شجري وتفاعلي)")</span>
+                        </h2>
+                        <p class="text-xs text-slate-500 mt-0.5">
+                            @Tr("Organigramme complet : Directions, Services, Sous-services. Vous pouvez déplier/réduire (+/-) les branches pour travailler confortablement.",
+                                "الهيكل التدرجي الكامل : مديريات، مصالح، مصالح فرعية. يمكنك طي وتوسيع (+/-) أي مصلحة لتفادي الضغط البصري والعمل بأريحية.")
+                        </p>
+                    </div>
+
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <div class="relative flex-1 sm:w-56">
+                            <Icon Name="Search" Class="absolute top-2.5 start-3 h-4 w-4 text-slate-400" />
+                            <input type="text" @bind="structureSearch" @bind:event="oninput" placeholder="@Tr("Rechercher une structure...", "بحث عن مصلحة أو هيكل...")"
+                                   class="w-full rounded-xl border border-slate-300 bg-white ps-9 pe-3 py-1.5 text-xs outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100" />
+                        </div>
+
+                        <label class="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700">
+                            <input type="checkbox" @bind="showArchivedStructures" />
+                            @Tr("Afficher les archives", "إظهار المؤرشف")
+                        </label>
+
+                        <div class="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200">
+                            <button type="button" @onclick="() => collapsed.Clear()"
+                                    class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-emerald-50 text-slate-700 hover:text-emerald-800 text-xs font-bold border border-slate-200 shadow-2xs transition-all active:scale-95"
+                                    title="@Tr("Déployer tous les services (+)", "توسيع جميع المصالح (+)")">
+                                <Icon Name="Plus" Class="h-3.5 w-3.5 text-emerald-600" />
+                                <span class="hidden sm:inline">@Tr("Déployer tout", "توسيع الكل")</span>
+                            </button>
+                            <button type="button" @onclick="CollapseAll"
+                                    class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold border border-slate-200 shadow-2xs transition-all active:scale-95"
+                                    title="@Tr("Réduire tous les sous-services (-)", "طي جميع المصالح الفرعية (-)")">
+                                <Icon Name="Minus" Class="h-3.5 w-3.5 text-slate-600" />
+                                <span class="hidden sm:inline">@Tr("Réduire tout", "طي الكل")</span>
+                            </button>
+                        </div>
+
+                        <button type="button" @onclick="() => showExportModal = true"
+                                class="inline-flex items-center gap-1.5 px-3 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold shadow-sm transition-all active:scale-95 cursor-pointer"
+                                title="@Tr("Télécharger les listes actuelles et le modèle vierge", "تحميل قائمة المصالح والأفراد الحالية والنموذج الفارغ للاستعمال")">
+                            <Icon Name="Download" Class="h-4 w-4 text-emerald-400" />
+                            <span>@Tr("Télécharger & Modèles", "تحميل القوائم والنماذج")</span>
+                        </button>
+
+                        @if (IsAdmin)
+                        {
+                            <button type="button" @onclick="OpenImport"
+                                    class="inline-flex items-center gap-1.5 px-3 py-2 bg-teal-700 hover:bg-teal-800 text-white rounded-xl text-xs font-bold shadow-sm transition-all active:scale-95"
+                                    title="@Tr("Créer les structures à partir du modèle Excel", "إنشاء المصالح انطلاقاً من نموذج Excel")">
+                                <Icon Name="Upload" Class="h-4 w-4" />
+                                <span>@Tr("Importer Excel", "استيراد من Excel")</span>
+                            </button>
+                        }
+
+                        <button type="button" @onclick="() => OpenStructure(new StructureForm())"
+                                class="inline-flex items-center gap-2 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-sm transition-all active:scale-95">
+                            <Icon Name="Plus" Class="h-4 w-4" />
+                            <span>@Tr("Ajouter une structure", "إضافة هيكل جديد")</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="flex items-center justify-between text-xs text-slate-500 bg-slate-50/80 px-3.5 py-2 rounded-xl border border-slate-200">
+                    <div class="flex items-center gap-2">
+                        <Icon Name="FolderTree" Class="h-4 w-4 text-emerald-600" />
+                        <span>
+                            @Tr("Affichage :", "المعروض :")
+                            <strong class="text-emerald-800 font-black">@tree.Count</strong>
+                            @Tr("sur", "من إجمالي")
+                            <strong class="text-slate-800 font-black">@data.Structures.Count</strong>
+                            @Tr("structures et services", "هيكل ومصلحة")
+                        </span>
+                        @if (collapsed.Count > 0)
+                        {
+                            <span class="text-[11px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold">@collapsed.Count @Tr("services réduits", "مصالح مطوية")</span>
+                        }
+                    </div>
+                    <div class="text-[11px] text-slate-400 hidden sm:block">
+                        @Tr("Cliquez sur (+) ou (-) pour déplier ou réduire une branche", "انقر على (+) أو (-) لتوسيع أو طي أي مصلحة فرعية")
+                    </div>
+                </div>
+
+                <div class="overflow-x-auto rounded-xl border border-slate-200 shadow-xs">
+                    <table class="w-full text-sm text-start">
+                        <thead class="bg-slate-50 text-slate-700 font-bold border-b border-slate-200 text-xs">
+                            <tr>
+                                <th class="p-3 text-start">@Tr("Structure / Service (Arborescence)", "الهيكل والمصلحة (شجري تفاعلي)")</th>
+                                <th class="p-3 text-start">@Tr("Responsable officiel", "المسؤول / رئيس المصلحة")</th>
+                                <th class="p-3 text-center">@Tr("Personnel", "الأفراد")</th>
+                                <th class="p-3 text-center">@Tr("Statut", "الحالة")</th>
+                                <th class="p-3 text-center">@Tr("Actions directes", "إجراءات سريعة ومباشرة")</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100">
+                            @if (tree.Count == 0)
+                            {
+                                <tr>
+                                    <td colspan="5" class="py-12 text-center text-slate-400 font-bold">
+                                        @(!string.IsNullOrEmpty(structureSearch)
+                                            ? Tr("Aucune structure ne correspond à votre recherche", "لا توجد مصالح مطابقة لبحثك")
+                                            : Tr("Aucune structure enregistrée pour le moment", "لا توجد هياكل مسجلة حالياً"))
+                                    </td>
+                                </tr>
+                            }
+                            else
+                            {
+                                @foreach (var node in tree)
+                                {
+                                    var item = node.Item;
+                                    <tr @key="item.Id" class="@($"hover:bg-slate-50/70 transition-colors {(!item.IsActive ? "opacity-55" : "")}")">
+                                        <td class="p-3">
+                                            <div class="flex items-center gap-2" style="padding-inline-start: @(node.Depth * 28)px">
+                                                @if (node.HasChildren)
+                                                {
+                                                    <button type="button" @onclick="() => Toggle(item.Id)" @onclick:stopPropagation="true"
+                                                            class="@($"h-6 w-6 flex items-center justify-center rounded-lg border font-black text-xs transition-all active:scale-90 shadow-2xs cursor-pointer {(node.IsCollapsed ? "bg-emerald-100 hover:bg-emerald-200 text-emerald-900 border-emerald-300 ring-2 ring-emerald-500/20" : "bg-slate-200 hover:bg-slate-300 text-slate-800 border-slate-300")}")"
+                                                            title="@(node.IsCollapsed ? (L.IsAr ? "توسيع المصلحة (+)" : "Déployer (+)") : (L.IsAr ? "طي المصلحة (-)" : "Réduire (-)"))">
+                                                        <Icon Name="@(node.IsCollapsed ? "Plus" : "Minus")" Class="h-3.5 w-3.5" />
+                                                    </button>
+                                                }
+                                                else
+                                                {
+                                                    <span class="h-6 w-6 flex items-center justify-center text-slate-300 text-sm font-black">•</span>
+                                                }
+
+                                                @if (node.Depth == 0)
+                                                {
+                                                    <span class="p-1.5 rounded-lg bg-blue-100 text-blue-700 shadow-sm flex-shrink-0" title="@Tr("Direction", "مديرية")"><Icon Name="Building2" Class="h-4 w-4" /></span>
+                                                }
+                                                else if (node.Depth == 1)
+                                                {
+                                                    <span class="p-1.5 rounded-lg bg-emerald-100 text-emerald-700 shadow-sm flex-shrink-0" title="@Tr("Service", "مصلحة")"><Icon Name="Network" Class="h-4 w-4" /></span>
+                                                }
+                                                else
+                                                {
+                                                    <span class="p-1.5 rounded-lg bg-amber-100 text-amber-700 shadow-sm flex-shrink-0" title="@Tr("Sous-service", "مصلحة فرعية")"><Icon Name="CornerDownLeft" Class="h-3.5 w-3.5" /></span>
+                                                }
+
+                                                <div>
+                                                    <div class="font-bold text-slate-900 flex items-center gap-2 flex-wrap">
+                                                        <span class="@($"{(node.HasChildren ? "hover:text-emerald-700 cursor-pointer" : "")} transition-colors")"
+                                                              @onclick="() => { if (node.HasChildren) Toggle(item.Id); }">@NameOf(item)</span>
+                                                        <span class="text-[11px] font-mono font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600" dir="ltr">@item.Code</span>
+                                                        @if (node.Depth == 0)
+                                                        {
+                                                            <span class="text-[10px] px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 font-black">@Tr("Direction", "مديرية")</span>
+                                                        }
+                                                        @if (node.Depth == 1)
+                                                        {
+                                                            <span class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-black">@Tr("Service", "مصلحة")</span>
+                                                        }
+                                                        @if (node.Depth >= 2)
+                                                        {
+                                                            <span class="text-[10px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-black">@Tr("Sous-service", "مصلحة فرعية")</span>
+                                                        }
+                                                        @if (item.IsAccountingEntity)
+                                                        {
+                                                            <span class="text-[10px] px-2 py-0.5 rounded-full bg-violet-100 text-violet-800 font-bold">@Tr("Comptable", "محاسبية")</span>
+                                                        }
+                                                        @if (node.HasChildren && node.IsCollapsed)
+                                                        {
+                                                            <button type="button" @onclick="() => Toggle(item.Id)"
+                                                                    class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-bold border border-emerald-200 transition-colors cursor-pointer"
+                                                                    title="@Tr("Cliquer pour déplier", "انقر للتوسيع")">
+                                                                +@node.ChildrenCount @(L.IsAr ? "مصالح فرعية" : "sous-services")
+                                                            </button>
+                                                        }
+                                                    </div>
+                                                    <div class="text-xs text-slate-400 mt-0.5">@(L.IsAr ? item.NameFr : item.NameAr)</div>
+                                                </div>
+                                            </div>
+                                        </td>
+                                        <td class="p-3 text-xs">
+                                            @if (!string.IsNullOrEmpty(item.ResponsiblePersonNameAr) || !string.IsNullOrEmpty(item.ResponsiblePersonName))
+                                            {
+                                                <div class="flex items-center gap-1.5 font-bold text-slate-800">
+                                                    <Icon Name="Crown" Class="h-3.5 w-3.5 text-amber-500 flex-shrink-0" />
+                                                    <span>
+                                                        @if (!string.IsNullOrEmpty(item.ResponsibleRankAr))
+                                                        {
+                                                            <span class="text-emerald-700 font-black me-1">@item.ResponsibleRankAr</span>
+                                                        }
+                                                        @(L.IsAr ? First(item.ResponsiblePersonNameAr, item.ResponsiblePersonName) : First(item.ResponsiblePersonNameAr, item.ResponsiblePersonName))
+                                                    </span>
+                                                </div>
+                                            }
+                                            else
+                                            {
+                                                <span class="text-slate-400 italic">@Tr("Non désigné", "غير محدد")</span>
+                                            }
+                                        </td>
+                                        <td class="p-3 text-center">
+                                            <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-black bg-slate-100 text-slate-700">
+                                                <Icon Name="Users" Class="h-3 w-3 text-slate-500" />
+                                                @item.PersonnelCount
+                                            </span>
+                                        </td>
+                                        <td class="p-3 text-center">
+                                            <span class="@($"px-2 py-0.5 rounded-full text-xs font-bold {(item.IsActive ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-500")}")">
+                                                @(item.IsActive ? Tr("Actif", "نشط") : Tr("Archivé", "مؤرشف"))
+                                            </span>
+                                        </td>
+                                        <td class="p-3">
+                                            <div class="flex items-center justify-center gap-1.5 flex-wrap">
+                                                <button type="button" @onclick="() => OpenStructure(new StructureForm { ParentId = item.Id })"
+                                                        class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-bold transition-all active:scale-95 shadow-xs"
+                                                        title="@Tr("Ajouter un sous-service rattaché", "إضافة مصلحة فرعية تابعة لهذا الهيكل")">
+                                                    <Icon Name="FolderPlus" Class="h-3.5 w-3.5" />
+                                                    <span>@Tr("+ Sous-service", "+ مصلحة فرعية")</span>
+                                                </button>
+                                                <button type="button" @onclick="() => OpenPerson(new PersonForm { OrganizationalUnitId = item.Id })"
+                                                        class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold transition-all active:scale-95 shadow-xs"
+                                                        title="@Tr("Ajouter un personnel à cette structure", "إضافة فرد إلى هذه المصلحة")">
+                                                    <Icon Name="UserPlus" Class="h-3.5 w-3.5" />
+                                                    <span>@Tr("+ Personnel", "+ إضافة فرد")</span>
+                                                </button>
+                                                <button type="button" @onclick="() => EditStructure(item)" class="p-1.5 rounded-lg hover:bg-slate-100 text-slate-600 transition" title="@Tr("Modifier", "تعديل")">
+                                                    <Icon Name="Pencil" Class="h-4 w-4" />
+                                                </button>
+                                                <button type="button" @onclick="() => ArchiveStructureAsync(item.Id)" disabled="@(!IsAdmin || !item.IsActive)"
+                                                        class="p-1.5 rounded-lg hover:bg-amber-50 text-amber-600 transition" title="@Tr("Archiver", "أرشفة")">
+                                                    <Icon Name="Archive" Class="h-4 w-4" />
+                                                </button>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                }
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        }
+
+        @if (activeTab == "personnel")
+        {
+            var people = FilteredPersonnel;
+            <div class="space-y-4">
+                <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pb-2 border-b border-slate-200">
+                    <div>
+                        <h2 class="text-lg font-black text-slate-800 flex items-center gap-2">
+                            <Icon Name="Users" Class="h-5 w-5 text-teal-600" />
+                            <span>@Tr("Personnel & Dossiers de dotation", "الأفراد والملفات وسجلات العهدة")</span>
+                        </h2>
+                        <p class="text-xs text-slate-500 mt-0.5">
+                            @Tr("Gestion des effectifs rattachés aux différentes structures et services (Responsables de service et personnels).",
+                                "تسيير أفراد وعناصر المصالح المختلفة (رؤساء المصالح والموظفون) ومتابعة عهدة العتاد وسندات C12.")
+                        </p>
+                    </div>
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <button type="button" @onclick="() => OpenPerson(new PersonForm())"
+                                class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold transition shadow-sm">
+                            <Icon Name="UserPlus" Class="h-4 w-4" />
+                            <span>@Tr("Ajouter un personnel", "إضافة فرد جديد")</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between bg-slate-50 p-3.5 rounded-xl border border-slate-200">
+                    <div class="flex flex-1 flex-wrap gap-2.5 items-center">
+                        <div class="relative min-w-[220px] flex-1">
+                            <Icon Name="Search" Class="absolute top-2.5 start-3 h-4 w-4 text-slate-400" />
+                            <input @bind="personnelSearch" @bind:event="oninput" placeholder="@Tr("Rechercher par identifiant, nom, prénom, grade...", "بحث برقم المعرف، الاسم، اللقب، الرتبة...")"
+                                   class="w-full rounded-xl border border-slate-300 bg-white ps-9 pe-3 py-1.5 text-xs font-semibold text-slate-800 outline-none focus:border-teal-600" />
+                        </div>
+                        <select @bind="personnelStructureFilter" class="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 outline-none">
+                            <option value="">@Tr("Toutes les structures", "كافة الهياكل والمصالح")</option>
+                            @foreach (var s in data.Structures.Where(s => s.IsActive))
+                            {
+                                <option value="@s.Id">@NameOf(s) (@s.Code)</option>
+                            }
+                        </select>
+                        <select @bind="personnelRoleFilter" class="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 outline-none">
+                            <option value="">@Tr("Tous les rôles", "الكل (موظفون ورؤساء مصالح)")</option>
+                            <option value="head">@Tr("Chefs de service uniquement", "رؤساء المصالح فقط")</option>
+                            <option value="member">@Tr("Membres / Employés uniquement", "الموظفون فقط")</option>
+                        </select>
+                    </div>
+                    <div class="text-xs font-mono font-bold text-slate-500">@people.Count @Tr("personnel(s)", "فرد")</div>
+                </div>
+
+                <div class="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+                    <table class="w-full text-xs text-start">
+                        <thead class="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
+                            <tr>
+                                <th class="p-3 text-start">@Tr("ID / Matricule", "المعرف")</th>
+                                <th class="p-3 text-start">@Tr("Grade", "الرتبة")</th>
+                                <th class="p-3 text-start">@Tr("Nom et prénom", "الاسم واللقب")</th>
+                                <th class="p-3 text-start">@Tr("Service / Structure", "المصلحة / الهيكل")</th>
+                                <th class="p-3 text-center">الصفة بالمصلحة</th>
+                                <th class="p-3 text-center">@Tr("Équipements", "العتاد المسند")</th>
+                                <th class="p-3 text-center">C12</th>
+                                <th class="p-3 text-center">@Tr("Statut", "الحالة")</th>
+                                <th class="p-3 text-center">@Tr("Actions", "إجراءات")</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100">
+                            @if (people.Count == 0)
+                            {
+                                <tr><td colspan="9" class="py-8 text-center text-slate-400 font-semibold">@Tr("Aucun personnel trouvé", "لا يوجد أفراد مطابقين للبحث")</td></tr>
+                            }
+                            else
+                            {
+                                @foreach (var item in people)
+                                {
+                                    <tr @key="item.Id" class="@($"hover:bg-slate-50/80 transition-colors {(item.Status == "ARCHIVED" ? "opacity-60" : "")}")">
+                                        <td class="p-3 font-mono font-bold text-slate-600" dir="ltr">@item.Matricule</td>
+                                        <td class="p-3">
+                                            <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-black bg-emerald-50 text-emerald-800 border border-emerald-200">
+                                                <Icon Name="Award" Class="h-3.5 w-3.5 text-emerald-600" />
+                                                <span>@(L.IsAr ? First(item.RankLabelAr, item.RankTitle, "—") : First(item.RankLabelFr, item.RankLabelAr, item.RankTitle, "—"))</span>
+                                            </span>
+                                        </td>
+                                        <td class="p-3">
+                                            <div class="font-bold text-slate-900">@First(item.FullNameAr, $"{item.LastName} {item.FirstName}")</div>
+                                            <div class="text-[11px] text-slate-400 font-mono" dir="ltr">@item.LastName @item.FirstName</div>
+                                        </td>
+                                        <td class="p-3 font-semibold text-slate-700">@(L.IsAr ? item.StructureNameAr : item.StructureNameFr)</td>
+                                        <td class="p-3 text-center">
+                                            @if (item.IsUnitHead)
+                                            {
+                                                <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-black bg-amber-100 text-amber-900 border border-amber-300 shadow-xs">
+                                                    <Icon Name="Crown" Class="h-3.5 w-3.5 text-amber-600" />
+                                                    <span>@Tr("Chef de service", "رئيس المصلحة")</span>
+                                                </span>
+                                            }
+                                            else
+                                            {
+                                                <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                                                    <Icon Name="Users" Class="h-3.5 w-3.5 text-slate-500" />
+                                                    <span>@Tr("Membre / Employé", "موظف")</span>
+                                                </span>
+                                            }
+                                        </td>
+                                        <td class="p-3 text-center font-black text-emerald-700">@item.EquipmentCount</td>
+                                        <td class="p-3 text-center font-bold text-blue-700">@item.C12Count</td>
+                                        <td class="p-3 text-center">
+                                            <span class="@($"px-2 py-0.5 rounded-full text-[10px] font-bold {(item.Status == "ACTIVE" ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-600")}")">@item.Status</span>
+                                        </td>
+                                        <td class="p-3 text-center">
+                                            <div class="flex justify-center items-center gap-1">
+                                                <button type="button" @onclick="() => EditPerson(item)" class="p-1.5 rounded-lg hover:bg-blue-50 text-blue-700 transition" title="@Tr("Modifier", "تعديل")">
+                                                    <Icon Name="Pencil" Class="h-4 w-4" />
+                                                </button>
+                                                <button type="button" @onclick="() => ShowDossierAsync(item)" class="p-1.5 rounded-lg hover:bg-teal-50 text-teal-700 transition" title="@Tr("Dossier et matériel en dotation", "ملف العهدة والعتاد")">
+                                                    <Icon Name="History" Class="h-4 w-4" />
+                                                </button>
+                                                @if (item.Status != "ARCHIVED")
+                                                {
+                                                    <button type="button" @onclick="() => ArchivePersonAsync(item.Id)" class="p-1.5 rounded-lg hover:bg-amber-50 text-amber-700 transition" title="@Tr("Archiver", "أرشفة")">
+                                                        <Icon Name="Archive" Class="h-4 w-4" />
+                                                    </button>
+                                                }
+                                            </div>
+                                        </td>
+                                    </tr>
+                                }
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        }
+
+        @if (activeTab == "warehouses")
+        {
+            <div class="space-y-4">
+                <div class="flex items-center justify-between pb-2 border-b border-slate-200">
+                    <div>
+                        <h2 class="text-lg font-black text-slate-800 flex items-center gap-2">
+                            <Icon Name="Warehouse" Class="h-5 w-5 text-emerald-600" />
+                            <span>@Tr("Magasins et lieux de stockage", "المخازن المعتمدة وأماكن الحفظ")</span>
+                        </h2>
+                        <p class="text-xs text-slate-500 mt-0.5">@Tr("Gestion des magasins de stockage de l’établissement", "المخزن الرئيسي والمخزن 2 وأماكن التخزين التابعة")</p>
+                    </div>
+                    <button @onclick="NewWarehouse" class="flex items-center space-x-2 space-x-reverse px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-sm">
+                        <Icon Name="Plus" Class="h-4 w-4" />
+                        <span>@Tr("Ajouter un magasin", "إضافة مخزن جديد")</span>
+                    </button>
+                </div>
+
+                <div class="overflow-x-auto rounded-xl border border-slate-200">
+                    <table class="w-full text-start text-sm">
+                        <thead class="bg-slate-50 text-slate-700 font-bold border-b border-slate-200">
+                            <tr>
+                                <th class="py-3 px-4">@Tr("Code magasin", "رمز المخزن")</th>
+                                <th class="py-3 px-4">@Tr("Nom (Arabe)", "الاسم (بالعربية)")</th>
+                                <th class="py-3 px-4">@Tr("Nom (Français)", "الاسم (بالفرنسية)")</th>
+                                <th class="py-3 px-4">@Tr("Structure de rattachement", "الوحدة الإدارية التابع لها")</th>
+                                <th class="py-3 px-4 text-center">@Tr("Actions", "إجراءات")</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100">
+                            @foreach (var w in data.Warehouses)
+                            {
+                                <tr @key="w.Id" class="hover:bg-slate-50/70">
+                                    <td class="py-3 px-4 font-mono font-bold text-emerald-800">@w.Code</td>
+                                    <td class="py-3 px-4 font-semibold text-slate-800">@First(w.NameAr, w.Name)</td>
+                                    <td class="py-3 px-4 font-sans text-slate-700">@First(w.NameFr, "—")</td>
+                                    <td class="py-3 px-4 text-slate-600 text-xs font-medium">@(L.IsAr ? First(w.UnitName, "—") : First(w.UnitNameFr, w.UnitName, "—"))</td>
+                                    <td class="py-3 px-4 text-center">
+                                        <div class="flex items-center justify-center space-x-2 space-x-reverse">
+                                            <button @onclick="() => EditWarehouse(w)" class="p-1.5 text-slate-500 hover:text-emerald-600 rounded-lg hover:bg-slate-100" title="@Tr("Modifier", "تعديل")">
+                                                <Icon Name="Edit" Class="h-4 w-4" />
+                                            </button>
+                                            <button @onclick="() => DeleteWarehouseAsync(w.Id)" class="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-slate-100" title="@Tr("Supprimer", "حذف")">
+                                                <Icon Name="Trash2" Class="h-4 w-4" />
+                                            </button>
+                                        </div>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        }
+
+        @if (activeTab == "categories")
+        {
+            <div class="space-y-4">
+                <div class="flex border-b border-slate-200 gap-2 pb-1">
+                    <button type="button" @onclick='() => { categorySubTab = "equipment"; categorySearch = ""; }'
+                            class="@($"pb-2 px-3 text-xs font-bold border-b-2 transition-colors {(categorySubTab == "equipment" ? "border-emerald-600 text-emerald-800" : "border-transparent text-slate-500 hover:text-slate-800")}")">
+                        @Tr("Catégories de matériel permanent", "أصناف العتاد الدائم") (@data.Categories.Count)
+                    </button>
+                    <button type="button" @onclick='() => { categorySubTab = "consumables"; categorySearch = ""; }'
+                            class="@($"pb-2 px-3 text-xs font-bold border-b-2 transition-colors {(categorySubTab == "consumables" ? "border-emerald-600 text-emerald-800" : "border-transparent text-slate-500 hover:text-slate-800")}")">
+                        @Tr("Catégories de consommables", "أصناف المواد المستهلكة") (@data.ConsumableCategories.Count)
+                    </button>
+                </div>
+
+                @if (categorySubTab == "equipment")
+                {
+                    <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pb-2">
+                        <div>
+                            <h2 class="text-lg font-black text-slate-800">@Tr("Catégories de matériel permanent", "أصناف وفئات العتاد ")</h2>
+                            <p class="text-xs text-slate-500">@Tr("Liste des catégories de matériel et règles d’inventaire", "قائمة أصناف التجهيزات وقواعد الجرد")</p>
+                        </div>
+                        <button @onclick="() => { categoryForm = new CategoryForm(); showCategoryModal = true; }"
+                                class="flex items-center space-x-2 space-x-reverse px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-sm">
+                            <Icon Name="Plus" Class="h-4 w-4" />
+                            <span>@Tr("Ajouter une catégorie", "إضافة صنف جديد")</span>
+                        </button>
+                    </div>
+                    <CategorySearch @bind-Value="categorySearch" Placeholder="@Tr("Rechercher un code ou une désignation...", "بحث سريع في الرمز أو التسمية...")" />
+
+                    var list = FilteredCategories;
+                    @if (list.Count == 0)
+                    {
+                        <div class="p-8 text-center bg-white rounded-2xl border border-slate-200 text-slate-500 font-bold text-sm">
+                            @Tr("Aucune catégorie trouvée correspondant à votre recherche.", "لم يتم العثور على أي صنف يطابق معايير البحث.")
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
+                            <div class="overflow-x-auto">
+                                <table class="w-full text-start text-sm">
+                                    <thead class="bg-slate-50/50 text-slate-600 font-bold border-b border-slate-100 text-xs">
+                                        <tr>
+                                            <th class="py-2.5 px-4">@Tr("Code", "رمز الصنف")</th>
+                                            <th class="py-2.5 px-4">@Tr("Nom (Arabe)", "التسمية بالعربية")</th>
+                                            <th class="py-2.5 px-4">@Tr("Nom (Français)", "التسمية بالفرنسية")</th>
+                                            <th class="py-2.5 px-4 text-center">@Tr("N° Inventaire requis", "جرد إلزامي")</th>
+                                            <th class="py-2.5 px-4 text-center">@Tr("N° Série requis", "رقم تسلسلي")</th>
+                                            <th class="py-2.5 px-4 text-center">@Tr("Équipements", "العتاد")</th>
+                                            <th class="py-2.5 px-4 text-center">@Tr("Actions", "إجراءات")</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y divide-slate-100 text-xs">
+                                        @foreach (var c in list)
+                                        {
+                                            <tr @key="c.Id" class="hover:bg-slate-50/70">
+                                                <td class="py-2.5 px-4 font-mono font-bold text-emerald-800">@c.Code</td>
+                                                <td class="py-2.5 px-4 font-bold text-slate-900">@First(c.NameAr, c.Name)</td>
+                                                <td class="py-2.5 px-4 text-slate-600">@First(c.NameFr, "—")</td>
+                                                <td class="py-2.5 px-4 text-center">
+                                                    <span class="@($"text-[11px] px-2 py-0.5 rounded-full font-bold {(c.RequiresInventoryNumber ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-600")}")">@(c.RequiresInventoryNumber ? Tr("Oui", "نعم") : Tr("Non", "لا"))</span>
+                                                </td>
+                                                <td class="py-2.5 px-4 text-center">
+                                                    <span class="@($"text-[11px] px-2 py-0.5 rounded-full font-bold {(c.RequiresSerialNumber ? "bg-blue-100 text-blue-800" : "bg-slate-100 text-slate-600")}")">@(c.RequiresSerialNumber ? Tr("Oui", "نعم") : Tr("Non", "لا"))</span>
+                                                </td>
+                                                <td class="py-2.5 px-4 text-center font-bold text-slate-700">@c.EquipmentCount</td>
+                                                <td class="py-2.5 px-4 text-center">
+                                                    <div class="flex items-center justify-center space-x-1.5 space-x-reverse">
+                                                        <button @onclick="() => EditCategory(c)" class="p-1.5 text-slate-500 hover:text-emerald-600 rounded-lg hover:bg-slate-100" title="@Tr("Modifier", "تعديل")"><Icon Name="Edit" Class="h-4 w-4" /></button>
+                                                        <button @onclick="() => DeleteCategoryAsync(c.Id)" class="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-slate-100" title="@Tr("Supprimer", "حذف")"><Icon Name="Trash2" Class="h-4 w-4" /></button>
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    }
+                }
+                else
+                {
+                    <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pb-2">
+                        <div>
+                            <h2 class="text-lg font-black text-slate-800">@Tr("Catégories de consommables", "أصناف المواد المستهلكة ")</h2>
+                            <p class="text-xs text-slate-500">@Tr("Liste des catégories d’articles consommables", "قائمة أصناف المواد المستهلكة")</p>
+                        </div>
+                        <button @onclick="() => { consumableForm = new ConsumableCategoryForm(); showConsumableModal = true; }"
+                                class="flex items-center space-x-2 space-x-reverse px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-sm">
+                            <Icon Name="Plus" Class="h-4 w-4" />
+                            <span>@Tr("Ajouter une catégorie", "إضافة صنف جديد")</span>
+                        </button>
+                    </div>
+                    <CategorySearch @bind-Value="categorySearch" Placeholder="@Tr("Rechercher un code, désignation ou description...", "بحث سريع في الرمز، التسمية أو الوصف...")" />
+
+                    var list = FilteredConsumableCategories;
+                    @if (list.Count == 0)
+                    {
+                        <div class="p-8 text-center bg-white rounded-2xl border border-slate-200 text-slate-500 font-bold text-sm">
+                            @Tr("Aucune catégorie trouvée correspondant à votre recherche.", "لم يتم العثور على أي صنف يطابق معايير البحث.")
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
+                            <div class="overflow-x-auto">
+                                <table class="w-full text-start text-sm">
+                                    <thead class="bg-slate-50/50 text-slate-600 font-bold border-b border-slate-100 text-xs">
+                                        <tr>
+                                            <th class="py-2.5 px-4">@Tr("Code", "رمز الصنف")</th>
+                                            <th class="py-2.5 px-4">@Tr("Nom (Arabe)", "التسمية بالعربية")</th>
+                                            <th class="py-2.5 px-4">@Tr("Nom (Français)", "التسمية بالفرنسية")</th>
+                                            <th class="py-2.5 px-4">@Tr("Description", "الوصف")</th>
+                                            <th class="py-2.5 px-4 text-center">@Tr("Articles", "المواد")</th>
+                                            <th class="py-2.5 px-4 text-center">@Tr("Actions", "إجراءات")</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y divide-slate-100 text-xs">
+                                        @foreach (var c in list)
+                                        {
+                                            <tr @key="c.Id" class="hover:bg-slate-50/70">
+                                                <td class="py-2.5 px-4 font-mono font-bold text-emerald-800">@c.Code</td>
+                                                <td class="py-2.5 px-4 font-bold text-slate-900">@c.NameAr</td>
+                                                <td class="py-2.5 px-4 text-slate-600">@First(c.NameFr, "—")</td>
+                                                <td class="py-2.5 px-4 text-slate-500 text-xs max-w-xs truncate">@First(c.Description, "—")</td>
+                                                <td class="py-2.5 px-4 text-center font-bold text-slate-700">@c.ArticlesCount</td>
+                                                <td class="py-2.5 px-4 text-center">
+                                                    <div class="flex items-center justify-center space-x-1.5 space-x-reverse">
+                                                        <button @onclick="() => EditConsumableCategory(c)" class="p-1.5 text-slate-500 hover:text-emerald-600 rounded-lg hover:bg-slate-100" title="@Tr("Modifier", "تعديل")"><Icon Name="Edit" Class="h-4 w-4" /></button>
+                                                        <button @onclick="() => DeleteConsumableCategoryAsync(c.Id)" class="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-slate-100" title="@Tr("Supprimer", "حذف")"><Icon Name="Trash2" Class="h-4 w-4" /></button>
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    }
+                }
+            </div>
+        }
+
+        @if (activeTab == "ranks")
+        {
+            <div class="space-y-4">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-slate-200">
+                    <div>
+                        <h2 class="text-lg font-black text-slate-800 flex items-center gap-2">
+                            <Icon Name="Award" Class="h-5 w-5 text-emerald-600" />
+                            <span>@Tr("Grades et rangs militaires", "جدول الرتب العسكرية")</span>
+                        </h2>
+                        <p class="text-xs text-slate-500">
+                            @Tr("Gestion des grades en langue arabe et française, ordre hiérarchique et utilisation dans les affectations et documents",
+                                "إدارة وضبط الرتب باللغة العربية والفرنسية والترتيب التسلسلي لاستعمالها في بطاقات الأفراد والسندات الرسمية")
+                        </p>
+                    </div>
+                    <button type="button" @onclick="() => { rankForm = new RankForm { SortOrder = data.Ranks.Count + 1 }; showRankModal = true; }"
+                            class="flex items-center space-x-2 space-x-reverse px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-sm">
+                        <Icon Name="Plus" Class="h-4 w-4" />
+                        <span>@Tr("Ajouter un grade", "إضافة رتبة جديدة")</span>
+                    </button>
+                </div>
+
+                <div class="overflow-x-auto rounded-xl border border-slate-200">
+                    <table class="w-full text-start text-sm">
+                        <thead class="bg-slate-50 text-slate-700 font-bold border-b border-slate-200">
+                            <tr>
+                                <th class="py-3 px-4 text-center w-16">@Tr("Ordre", "الترتيب")</th>
+                                <th class="py-3 px-4">@Tr("Code", "الرمز")</th>
+                                <th class="py-3 px-4">@Tr("Grade (Arabe)", "الرتبة بالعربية")</th>
+                                <th class="py-3 px-4">@Tr("Grade (Français)", "الرتبة بالفرنسية")</th>
+                                <th class="py-3 px-4 text-center">@Tr("Catégorie", "الصنف / الفئة")</th>
+                                <th class="py-3 px-4 text-center">@Tr("Statut", "الحالة")</th>
+                                <th class="py-3 px-4 text-center">@Tr("Actions", "إجراءات")</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100">
+                            @if (data.Ranks.Count == 0)
+                            {
+                                <tr><td colspan="7" class="py-8 text-center text-slate-400 font-medium">@Tr("Aucun grade enregistré", "لا توجد رتب مسجلة")</td></tr>
+                            }
+                            else
+                            {
+                                @foreach (var r in data.Ranks)
+                                {
+                                    <tr @key="r.Id" class="@($"hover:bg-slate-50/70 {(!r.IsActive ? "opacity-60 bg-slate-50" : "")}")">
+                                        <td class="py-3 px-4 text-center font-mono font-bold text-slate-500">@r.SortOrder</td>
+                                        <td class="py-3 px-4 font-mono font-bold text-slate-700" dir="ltr">@r.Code</td>
+                                        <td class="py-3 px-4 font-black text-slate-900 text-base">@r.LabelAr</td>
+                                        <td class="py-3 px-4 font-medium text-slate-600">@First(r.LabelFr, "—")</td>
+                                        <td class="py-3 px-4 text-center">
+                                            <span class="@($"text-[11px] px-2.5 py-1 rounded-full font-bold {RankTone(r.Category)}")">@RankCategoryLabel(r.Category)</span>
+                                        </td>
+                                        <td class="py-3 px-4 text-center">
+                                            <span class="@($"text-xs px-2.5 py-0.5 rounded-full font-bold {(r.IsActive ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-500")}")">@(r.IsActive ? Tr("Actif", "نشط") : Tr("Inactif", "معطل"))</span>
+                                        </td>
+                                        <td class="py-3 px-4 text-center">
+                                            <div class="flex items-center justify-center space-x-2 space-x-reverse">
+                                                <button type="button" @onclick="() => EditRank(r)" class="p-1.5 text-slate-500 hover:text-emerald-600 rounded-lg hover:bg-slate-100" title="@Tr("Modifier", "تعديل")"><Icon Name="Edit" Class="h-4 w-4" /></button>
+                                                <button type="button" @onclick="() => DeleteRankAsync(r.Id)" class="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-slate-100" title="@Tr("Supprimer", "حذف")"><Icon Name="Trash2" Class="h-4 w-4" /></button>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                }
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        }
+    </div>
+
+    @if (showStructureModal)
+    {
+        <SettingsStructureModal Form="structureForm" Structures="data.Structures" Personnel="data.Personnel" Saving="saving"
+                                OnClose="() => showStructureModal = false" OnSubmit="SaveStructureAsync" />
+    }
+    @if (showPersonModal)
+    {
+        <SettingsPersonModal Form="personForm" Structures="data.Structures" Ranks="data.ActiveRanks" Saving="saving"
+                             OnClose="() => showPersonModal = false" OnSubmit="SavePersonAsync" />
+    }
+    @if (showDossier && selectedPerson is not null)
+    {
+        <SettingsDossierModal Person="selectedPerson" Dossier="dossier" Loading="loadingDossier" OnClose="() => { showDossier = false; selectedPerson = null; }" />
+    }
+    @if (showWarehouseModal)
+    {
+        <SettingsWarehouseModal Form="warehouseForm" Structures="data.Structures" Saving="saving" OnClose="() => showWarehouseModal = false" OnSubmit="SaveWarehouseAsync" />
+    }
+    @if (showCategoryModal)
+    {
+        <SettingsCategoryModals CategoryForm="categoryForm" Saving="saving" OnClose="() => showCategoryModal = false" OnSubmit="SaveCategoryAsync" />
+    }
+    @if (showConsumableModal)
+    {
+        <SettingsCategoryModals ConsumableForm="consumableForm" Saving="saving" OnClose="() => showConsumableModal = false" OnSubmit="SaveConsumableCategoryAsync" />
+    }
+    @if (showRankModal)
+    {
+        <SettingsRankModal Form="rankForm" Saving="saving" OnClose="() => showRankModal = false" OnSubmit="SaveRankAsync" />
+    }
+    @if (showImport)
+    {
+        <SettingsImportModal OnClose="() => showImport = false" OnImported="OnImportedAsync" />
+    }
+    @if (showExportModal)
+    {
+        <SettingsExportModal StructureCount="data.Structures.Count" PersonnelCount="data.Personnel.Count"
+                             OnClose="() => showExportModal = false" OnPrint="PrintAsync" />
+    }
+</div>

@@ -1,0 +1,146 @@
+[
+ {
+  "table": "users",
+  "schema": "identite"
+ },
+ {
+  "table": "app_secrets",
+  "schema": "identite"
+ },
+ {
+  "table": "security_lockouts",
+  "schema": "identite"
+ },
+ {
+  "table": "audit_logs",
+  "schema": "identite"
+ },
+ {
+  "table": "organization_profile",
+  "schema": "organisation"
+ },
+ {
+  "table": "organizational_units",
+  "schema": "organisation"
+ },
+ {
+  "table": "warehouses",
+  "schema": "organisation"
+ },
+ {
+  "table": "storage_locations",
+  "schema": "organisation"
+ },
+ {
+  "table": "equipment_categories",
+  "schema": "organisation"
+ },
+ {
+  "table": "consumable_categories",
+  "schema": "organisation"
+ },
+ {
+  "table": "ranks",
+  "schema": "organisation"
+ },
+ {
+  "table": "positions",
+  "schema": "organisation"
+ },
+ {
+  "table": "job_posts",
+  "schema": "organisation"
+ },
+ {
+  "table": "personnel",
+  "schema": "organisation"
+ },
+ {
+  "table": "personnel_assignment_history",
+  "schema": "organisation"
+ },
+ {
+  "table": "reference_values",
+  "schema": "organisation"
+ },
+ {
+  "table": "settings",
+  "schema": "organisation"
+ },
+ {
+  "table": "equipment",
+  "schema": "equipements"
+ },
+ {
+  "table": "equipment_components",
+  "schema": "equipements"
+ },
+ {
+  "table": "equipment_management_history",
+  "schema": "equipements"
+ },
+ {
+  "table": "equipment_assignments",
+  "schema": "equipements"
+ },
+ {
+  "table": "accounting_documents",
+  "schema": "documents"
+ },
+ {
+  "table": "accounting_document_snapshots",
+  "schema": "documents"
+ },
+ {
+  "table": "accounting_document_lines",
+  "schema": "documents"
+ },
+ {
+  "table": "accounting_movements",
+  "schema": "documents"
+ },
+ {
+  "table": "journal_c13",
+  "schema": "documents"
+ },
+ {
+  "table": "consumables",
+  "schema": "consommables"
+ },
+ {
+  "table": "consumable_receipts",
+  "schema": "consommables"
+ },
+ {
+  "table": "consumable_movements",
+  "schema": "consommables"
+ },
+ {
+  "table": "acquisition_orders",
+  "schema": "acquisitions"
+ },
+ {
+  "table": "acquisition_order_lines",
+  "schema": "acquisitions"
+ },
+ {
+  "table": "acquisition_order_equipment",
+  "schema": "acquisitions"
+ },
+ {
+  "table": "acquisition_attachments",
+  "schema": "acquisitions"
+ },
+ {
+  "table": "maintenance_cases",
+  "schema": "maintenance"
+ },
+ {
+  "table": "maintenance_case_events",
+  "schema": "maintenance"
+ },
+ {
+  "table": "maintenance_interventions",
+  "schema": "maintenance"
+ }
+]

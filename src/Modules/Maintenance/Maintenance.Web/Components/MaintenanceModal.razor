@@ -1,0 +1,31 @@
+@* Fenêtre des étapes de maintenance (fonction Modal de app/maintenance/page.jsx). *@
+<div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-3 backdrop-blur-sm" role="dialog" aria-modal="true">
+    <div class="flex max-h-[94vh] w-full max-w-[860px] flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+        <div class="flex items-center justify-between border-b px-6 py-4">
+            <div>
+                <h2 class="font-black text-slate-900">@Title</h2>
+                @if (!string.IsNullOrEmpty(Subtitle))
+                {
+                    <p class="mt-0.5 text-xs font-semibold text-slate-500">@Subtitle</p>
+                }
+            </div>
+            <button type="button" @onclick="OnClose" class="rounded-lg p-2 hover:bg-slate-100" aria-label="Fermer"><Icon Name="X" Class="h-5 w-5" /></button>
+        </div>
+        <div class="flex-1 space-y-4 overflow-y-auto p-6">@ChildContent</div>
+        @if (Footer is not null)
+        {
+            <div class="flex justify-end gap-2 border-t bg-slate-50 px-6 py-3">@Footer</div>
+        }
+    </div>
+</div>
+
+@code {
+    public const string FieldClass = "w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-900 outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100";
+    public const string LabelClass = "mb-1 block text-xs font-black text-slate-700";
+
+    [Parameter] public string Title { get; set; } = "";
+    [Parameter] public string? Subtitle { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public RenderFragment? Footer { get; set; }
+}

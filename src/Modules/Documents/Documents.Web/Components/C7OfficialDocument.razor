@@ -1,0 +1,354 @@
+@* Formulaire officiel « طلب تصليح / تصنيع C7 » (713-201) imprimé en 3 exemplaires (ex-components/C7OfficialDocument.jsx) :
+   - exemplaire 1 : bloc principal + talon détachable (cases 4, 8, 9, 15), cases 16–17 en bas ;
+   - exemplaire 2 : talon avec les reçus de rappel / de retrait (4, 15), cases 16–19 en bas ;
+   - exemplaire 3 : case 4 réservée au demandeur, cases 1–12 seulement.
+   Les variantes marquées (1) sur le formulaire (تصليح / تصنيع...) sont barrées. *@
+@using GEMI.Modules.Documents.Core.Features.Registry
+@using GEMI.Modules.Organisation.Contracts.Dtos
+
+@if (Document is not null)
+{
+    var ctx = Context();
+    var sets = DocumentView.Chunks(Document.Items, RowsPerSet, () => new DocumentItem());
+    <div id="official-document-print" class="c11-document c7-document">
+        @for (var setIndex = 0; setIndex < sets.Count; setIndex++)
+        {
+            for (var copy = 1; copy <= 3; copy++)
+            {
+                @RenderPage(ctx, sets[setIndex], copy, setIndex + 1, sets.Count)
+            }
+        }
+    </div>
+}
+
+@code {
+    private const int RowsPerSet = 8;
+    private const string Dots = "..................";
+    // Grille de colonnes commune à toutes les lignes du bloc principal (de droite à gauche), en % de sa largeur.
+    private static readonly double[] Columns = [23.3, 3.9, 17.1, 9.7, 17.4, 28.6];
+    private static readonly string[] Box10Lines = ["رمز التقرير C5", "أو U5 C.R إن وجد"];
+    private static readonly string[] Box11Lines = ["كمية العتاد الموجه", "للتصليح خارج الهيئة"];
+
+    private sealed record C7Context(DocumentSnapshot Snapshot, string Operation, string Number, string Requester, string Repairer, string Request);
+
+    [Parameter] public DocumentRow? Document { get; set; }
+    [Parameter] public OrganizationProfileDto? Organization { get; set; }
+    [Parameter] public bool BoldItems { get; set; }
+
+    private static string FormatDate(object? value) => DocumentView.Date(value);
+
+    private static string ShortNumber(string? value) =>
+        System.Text.RegularExpressions.Regex.Replace((value ?? "").Trim(), @"^C\s*7(?![A-Z0-9])[\s\-–—/:]*", "",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    private C7Context Context()
+    {
+        var doc = Document!;
+        var snapshot = doc.Snapshot;
+        return new C7Context(
+            snapshot,
+            snapshot["c7_operation"] == "manufacture" ? "manufacture" : "repair",
+            ShortNumber(doc.DisplayNumber),
+            DocumentView.ToArabicUnitName(DocumentView.First(snapshot["c7_requester_name"], doc.SourceUnitNameAr, doc.SourceUnitName,
+                Organization?.ManagingServiceAr, Organization?.ManagingService, Organization?.InstitutionNameAr, Organization?.InstitutionName)),
+            snapshot["c7_repairer_name"] ?? "",
+            DocumentView.First(snapshot["c7_request"], doc.Notes) ?? "");
+    }
+
+    private static RenderFragment Struck(bool when, string text) => __builder =>
+    {
+        <span class="@(when ? "c7-unselected" : null)">@text</span>
+    };
+
+    private static RenderFragment Num(string number) => __builder =>
+    {
+        <span class="c7-num">@number</span>
+    };
+
+    private static RenderFragment SignatureFields(object? date = null, bool signed = false) => __builder =>
+    {
+        <div class="c7-signature">
+            <div>الرتبة : </div>
+            <div>الاسم : </div>
+            <div>التاريخ : <span dir="ltr">@FormatDate(date)</span></div>
+            <div>الامضاء : @(signed ? "مؤشر إلكترونياً" : "")</div>
+        </div>
+    };
+
+    private static RenderFragment Title(C7Context ctx) => __builder =>
+    {
+        <div class="c7-title">
+            <span class="c7-title-word">طلب<small>(1)</small></span>
+            <span class="c7-title-alt">
+                @Struck(ctx.Operation != "repair", "تصليح")
+                @Struck(ctx.Operation != "manufacture", "تصنيع")
+            </span>
+            <span class="c7-title-code" dir="ltr">C7</span>
+            <span class="c7-title-number">رقم <b dir="ltr">@(ctx.Number.Length > 0 ? ctx.Number : Dots)</b></span>
+        </div>
+    };
+
+    private static RenderFragment Brace(string[] lines) => __builder =>
+    {
+        <div class="c7-brace">
+            <div>
+                @foreach (var text in lines)
+                {
+                    <div>@text</div>
+                }
+            </div>
+            @* « { » est retourné par la mise en page RTL et s'imprime comme le « } » du formulaire *@
+            <span aria-hidden="true">@("{")</span>
+        </div>
+    };
+
+    private RenderFragment MainBlock(C7Context ctx, List<DocumentItem> lines, int copy) => __builder =>
+    {
+        var doc = Document!;
+        var padded = lines.ToList();
+        while (padded.Count < RowsPerSet) padded.Add(new DocumentItem());
+        var reportCode = ctx.Snapshot["c7_report_code"] ?? "";
+        var outsideQuantity = ctx.Snapshot["c7_outside_quantity"] ?? "";
+        var bold = BoldItems ? "font-weight: 800" : null;
+        <table class="c7-table">
+            <colgroup>
+                @foreach (var width in Columns)
+                {
+                    <col style="@($"width: {width.ToString(System.Globalization.CultureInfo.InvariantCulture)}%")" />
+                }
+            </colgroup>
+            <tbody>
+                <tr class="c7-label-row">
+                    <td colspan="2" class="c7-label">@Num("1")الهيئة أو مصلحة الطالب</td>
+                    <td colspan="2" class="c7-label">@Num("2")الجهة التي قامت بالتصليح</td>
+                    <td colspan="2" rowspan="2" class="c7-title-cell">@Num("3")@Title(ctx)</td>
+                </tr>
+                <tr class="c7-value-row">
+                    <td colspan="2" class="c7-value">@ctx.Requester</td>
+                    <td colspan="2" class="c7-value">@ctx.Repairer</td>
+                </tr>
+                <tr class="c7-lines-head">
+                    <td colspan="3">@Num("5")@(copy == 3 ? "تعيين العتاد الموجه للتصليح أو الصنع" : "تعيين العتاد الموجه للتصليح أو التصنيع")</td>
+                    <td>@Num("6")الكمية</td>
+                    <td colspan="2">@Num("7")تسمية التصليح أو التصنيع المطلوب (1)</td>
+                </tr>
+                @for (var index = 0; index < padded.Count; index++)
+                {
+                    var line = padded[index];
+                    var designation = DocumentView.StripInventoryRefs(line.Nomenclature);
+                    var details = DocumentView.Join(" — ", DocumentView.StripInventoryRefs(line.MaterialDetails), (line.SerialNumber ?? "").Trim());
+                    var hasLine = designation.Length > 0 || details.Length > 0;
+                    <tr @key="@(string.IsNullOrEmpty(line.Id) ? $"blank-{index}" : line.Id)" class="c7-line">
+                        <td colspan="3" class="c7-designation" style="@bold">
+                            @designation
+                            @if (details.Length > 0)
+                            {
+                                <small dir="ltr" style="@bold">@details</small>
+                            }
+                        </td>
+                        <td style="@bold">@(hasLine ? DocumentView.Num(line.QuantityRequested ?? line.QuantityDelivered ?? 1) : "")</td>
+                        <td colspan="2" class="c7-designation">@(hasLine ? ctx.Request : "")</td>
+                    </tr>
+                }
+                @if (copy == 3)
+                {
+                    <tr class="c7-row-10">
+                        <td colspan="3" class="c7-control">@Num("10")@Brace(Box10Lines)<b dir="ltr">@reportCode</b></td>
+                        <td colspan="3" rowspan="3" class="c7-open"></td>
+                    </tr>
+                    <tr class="c7-row-11">
+                        <td colspan="3" class="c7-control">@Num("11")@Brace(Box11Lines)<b>@outsideQuantity</b></td>
+                    </tr>
+                    <tr class="c7-row-12">
+                        <td colspan="3" class="c7-sign-cell">@Num("12")@SignatureFields(doc.IssuedAt, !string.IsNullOrEmpty(doc.RemittingAccountantId))</td>
+                    </tr>
+                }
+                else
+                {
+                    <tr class="c7-row-10">
+                        <td colspan="3" class="c7-control">@Num("10")@Brace(Box10Lines)<b dir="ltr">@reportCode</b></td>
+                        <td colspan="2" rowspan="3" class="c7-receipt">
+                            @Num("13")
+                            <p>استلام العتاد للتصليح.<br />ملاحظات العتاد وتخفيضات :<br />لا أو انظر إلى وراء الورقة</p>
+                            @SignatureFields()
+                        </td>
+                        <td rowspan="3" class="c7-receipt">
+                            @Num("14")
+                            <p>إرجاع العتاد المصنع أو المصلح.<br />لا أو انظر إلى وراء الورقة</p>
+                            @SignatureFields()
+                        </td>
+                    </tr>
+                    <tr class="c7-row-11">
+                        <td colspan="3" class="c7-control">@Num("11")@Brace(Box11Lines)<b>@outsideQuantity</b></td>
+                    </tr>
+                    <tr class="c7-row-12">
+                        <td colspan="3" class="c7-sign-cell">@Num("12")@SignatureFields(doc.IssuedAt, !string.IsNullOrEmpty(doc.RemittingAccountantId))</td>
+                    </tr>
+                }
+                @if (copy == 3)
+                {
+                    <tr class="c7-footer-row">
+                        <td colspan="6" class="c7-open c7-footnote-cell">
+                            <span class="c7-footnote">(1) اشطب العبارات الغير صالحة.</span>
+                        </td>
+                    </tr>
+                }
+                else if (copy == 2)
+                {
+                    <tr class="c7-footer-row">
+                        <td class="c7-footer-cell">
+                            @Num("16")
+                            <div>تاريخ إستدعاء العتاد :</div>
+                            <div>وصل الاستدعاء الموجه للهيئة</div>
+                            <div>في :</div>
+                            <span class="c7-footnote">(1) أشطب التعيينات غير المستعملة.</span>
+                        </td>
+                        <td colspan="2" class="c7-footer-cell c7-center">@Num("17")تعيين الطلب ورقم<br />الترتيب لأمر العمل</td>
+                        <td colspan="2" class="c7-footer-cell">
+                            @Num("18")
+                            <div>تصليح بدء :</div>
+                            <div>في :</div>
+                            <div>إنهاء التصليح :</div>
+                            <div>في :</div>
+                        </td>
+                        <td class="c7-footer-cell c7-corner-cell">
+                            @Num("19")
+                            <div>وصل نزع</div>
+                            <div>أو إرجاع موجه للهيئة</div>
+                            <div>في :</div>
+                        </td>
+                    </tr>
+                }
+                else
+                {
+                    <tr class="c7-footer-row">
+                        <td colspan="3" class="c7-footer-cell">
+                            @Num("16")
+                            <span class="c7-footnote">(1) أشطب التعيينات غير المستعملة.</span>
+                        </td>
+                        <td colspan="3" class="c7-footer-cell c7-corner-cell c7-center">
+                            @Num("17")
+                            في فترة التصليح، هذه الوثيقة الحالية تكون محتفظة<br />
+                            من طرف الطالب لتبرير غياب العتاد المؤقت.
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    };
+
+    private static RenderFragment StubSignature() => __builder =>
+    {
+        <div class="c7-stub-sign">
+            <div>الرتبة :</div>
+            <div>الاسم :</div>
+            <div>التاريخ :</div>
+            <div>الإمضاء :</div>
+        </div>
+    };
+
+    private static RenderFragment StubCopy1() => __builder =>
+    {
+        <div class="c7-stub">
+            <div class="c7-stub-box c7-stub-4">
+                @Num("4")
+                <div class="c7-stub-number">رقم</div>
+                <p>ألصق في هذا المكان وصل العتاد الموجه للتصليح.</p>
+            </div>
+            <div class="c7-stub-box c7-stub-8">
+                @Num("8")
+                <p>تاريخ إرجاع C7 للجهة المصلحة.</p>
+                <div class="c7-rule"></div>
+            </div>
+            <div class="c7-stub-box c7-stub-9-label">@Num("9")ختم الجهة التي قامت بالتصليح.</div>
+            <div class="c7-stub-box c7-stub-9"></div>
+            <div class="c7-stub-box c7-stub-15">
+                @Num("15")
+                <p>ألصق في هذا المكان وصل الاستدعاء أو الإرجاع.</p>
+            </div>
+        </div>
+    };
+
+    private static RenderFragment StubNumber(C7Context ctx) => __builder =>
+    {
+        <span class="c7-stub-ref"><span dir="ltr">C7</span> رقم <b dir="ltr">@(ctx.Number.Length > 0 ? ctx.Number : Dots)</b></span>
+    };
+
+    private static RenderFragment StubCopy2(C7Context ctx) => __builder =>
+    {
+        <div class="c7-stub c7-stub-copy2">
+            <div class="c7-stub-box c7-stub-recall">
+                @Num("4")
+                @StubNumber(ctx)
+                <strong>وصل إستدعاء العتاد</strong>
+                <div>العتاد الموضوع في <span dir="ltr">C7</span> الحالي يجب أن يقدم</div>
+                <div>في :</div>
+                <div>على :</div>
+                <div>مصحوب بمثال 1 لهذا <span dir="ltr">C7</span>، وكل الوثائق الخاصة بهذا العتاد المرسل إليه.</div>
+                @StubSignature()
+                <div class="c7-stub-to">الموجه إليه :</div>
+            </div>
+            <div class="c7-stub-box c7-stub-removal">
+                @Num("15")
+                @StubNumber(ctx)
+                <strong>وصل النزع، إرجاع (1)</strong>
+                <div>العتاد المبين في <span dir="ltr">C7</span> الحالي :</div>
+                <div class="c7-indent">- قد صلح (1)</div>
+                <div class="c7-indent">- صنع</div>
+                <div class="c7-indent">- غير قابل للتصليح.</div>
+                <div>يجب أن :</div>
+                <div class="c7-indent">- سحب إبتداء :</div>
+                <div class="c7-indent">- إرجاع دائم (1)</div>
+                <div>في :</div>
+                @StubSignature()
+                <div class="c7-stub-to">الموجه إليه :</div>
+            </div>
+        </div>
+    };
+
+    private static RenderFragment Copy3Box4(C7Context ctx) => __builder =>
+    {
+        <div class="c7-copy3-box4">
+            @Num("4")
+            <div>خانة مخصصة للهيئة أو المصلحة الطالبة</div>
+            <div>رقم <b dir="ltr">@ctx.Number</b></div>
+            <div>الوحدة أو المصلحة المالكة للعتاد، موضوع <span dir="ltr">C7</span></div>
+            <b>@ctx.Requester</b>
+        </div>
+    };
+
+    private RenderFragment RenderPage(C7Context ctx, List<DocumentItem> lines, int copy, int setNumber, int setCount) => __builder =>
+    {
+        <section class="@($"c11-sheet c7-sheet c7-copy-{copy}")" dir="rtl" aria-label="@($"نموذج C7 النسخة {copy} رقم {Document!.Number}")">
+            <div class="c7-model-line">
+                <span>@(setCount > 1 ? $"المجموعة {setNumber} من {setCount}" : "")</span>
+                <span dir="ltr">713-201</span>
+            </div>
+            @if (copy == 3)
+            {
+                <div class="c7-frame c7-frame-3">
+                    <div class="c7-main">@MainBlock(ctx, lines, copy)</div>
+                    @Copy3Box4(ctx)
+                    <div class="c7-corner" aria-hidden="true"><span>3</span></div>
+                </div>
+            }
+            else
+            {
+                <div class="c7-frame">
+                    <div class="c7-main">
+                        @MainBlock(ctx, lines, copy)
+                        <div class="c7-corner" aria-hidden="true"><span>@copy</span></div>
+                    </div>
+                    @if (copy == 1)
+                    {
+                        @StubCopy1()
+                    }
+                    else
+                    {
+                        @StubCopy2(ctx)
+                    }
+                </div>
+            }
+        </section>
+    };
+}

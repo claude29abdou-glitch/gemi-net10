@@ -1,0 +1,283 @@
+@* Formulaire officiel « نموذج 711-101 » : 18 lignes d'articles puis 2 lignes portant la note de rature (2) (ex-components/C12OfficialDocument.jsx). *@
+@using GEMI.Modules.Documents.Core.Features.Registry
+@using GEMI.Modules.Organisation.Contracts.Dtos
+
+@if (Document is not null)
+{
+    var pages = DocumentView.Chunks(Items, RowsPerPage, () => new DocumentItem());
+    <div id="official-document-print" class="c12-document">
+        @for (var copyNumber = 1; copyNumber <= CopyCount; copyNumber++)
+        {
+            for (var pageIndex = 0; pageIndex < pages.Count; pageIndex++)
+            {
+                @RenderPage(pages[pageIndex], copyNumber, pageIndex + 1)
+            }
+        }
+    </div>
+}
+
+@code {
+    private const int RowsPerPage = 18;
+    private const string Dots = "................................";
+
+    [Parameter] public DocumentRow? Document { get; set; }
+    [Parameter] public OrganizationProfileDto? Organization { get; set; }
+    /// <summary>Lignes dans l'ordre affiché (réordonnables depuis l'aperçu).</summary>
+    [Parameter] public IReadOnlyList<DocumentItem> Items { get; set; } = [];
+    [Parameter] public int CopyCount { get; set; } = 1;
+    [Parameter] public bool ShowStockBalance { get; set; }
+    [Parameter] public bool BoldItems { get; set; }
+
+    private static string TextOrDots(string? value, string dots = Dots) => string.IsNullOrEmpty(value) ? dots : value;
+
+    private static string FormatDate(object? value) => DocumentView.Date(value, Dots);
+
+    private RenderFragment SignatureLines(object? date, string? rank, string? name, bool combinedRankName = false) => __builder =>
+    {
+        if (combinedRankName)
+        {
+            <div class="c12-signature-lines">
+                <div><b>التاريخ :</b> <span dir="ltr">@TextOrDots(FormatDate(date))</span></div>
+                <div><b>الرتبة و الاسم :</b> @TextOrDots(DocumentView.Join(" ", rank, name))</div>
+                <div><b>الإمضاء :</b> ........................</div>
+            </div>
+        }
+        else
+        {
+            <div class="c12-signature-lines">
+                <div><b>التاريخ :</b> <span dir="ltr">@TextOrDots(FormatDate(date))</span></div>
+                <div><b>الرتبة :</b> @TextOrDots(rank)</div>
+                <div><b>الاسم :</b> @TextOrDots(name)</div>
+                <div><b>الإمضاء :</b> ........................</div>
+            </div>
+        }
+    };
+
+    private RenderFragment RenderPage(List<DocumentItem> lines, int copyNumber, int pageNumber) => __builder =>
+    {
+        var doc = Document!;
+        var snapshot = doc.Snapshot;
+        var snapshotOrg = snapshot.Node("organization");
+        var sourceUnit = snapshot.Node("source_unit");
+        var targetUnit = snapshot.Node("target_unit");
+        var movementKind = snapshot["movement_kind"] == "restitution" ? "restitution" : "distribution";
+        var accountingUnitName = DocumentView.ToArabicUnitName(DocumentView.First(
+            sourceUnit["name_ar"], doc.SourceUnitNameAr, sourceUnit["name"], doc.SourceUnitName,
+            targetUnit["name_ar"], doc.TargetUnitNameAr, targetUnit["name"], doc.TargetUnitName));
+        var accountingParentName = DocumentView.ToArabicUnitName(DocumentView.First(
+            sourceUnit["parent_name_ar"], doc.SourceUnitParentNameAr, sourceUnit["parent_name"], doc.SourceUnitParentName,
+            targetUnit["parent_name_ar"], doc.TargetUnitParentNameAr, targetUnit["parent_name"], doc.TargetUnitParentName,
+            snapshotOrg["managing_service_ar"], Organization?.ManagingServiceAr, snapshotOrg["managing_service"], Organization?.ManagingService));
+        var institutionAcronym = DocumentView.First(snapshotOrg["institution_acronym_fr"], Organization?.InstitutionAcronymFr) ?? "E.S.G";
+        var beneficiary = snapshot.Node("beneficiary_personnel").Exists ? snapshot.Node("beneficiary_personnel") : snapshot.Node("personnel");
+        var beneficiaryName = DocumentView.ArabicOnly(DocumentView.First(beneficiary["full_name_ar"], snapshot["receiver_name_ar"], snapshot["receiver_name"]));
+        var beneficiaryRank = DocumentView.ArabicOnly(DocumentView.First(beneficiary["rank_label_ar"], snapshot["receiver_rank_ar"], snapshot["receiver_rank"]));
+        var beneficiaryIdentity = DocumentDisplay.C12BeneficiaryIdentity(beneficiaryRank, beneficiaryName);
+        // Service destinataire, imprimé dans la case 19 au-dessus du grade et du nom du bénéficiaire.
+        var receivingUnitName = DocumentView.ToArabicUnitName(DocumentView.First(targetUnit["name_ar"], doc.TargetUnitNameAr, targetUnit["name"], doc.TargetUnitName));
+        var hasConsumableItems = doc.Items.Any(i => !string.IsNullOrEmpty(i.ConsumableId));
+        var documentTitle = (doc.Title ?? "").Trim();
+        var documentNotes = (doc.Notes ?? "").Trim();
+        var observationTitle = System.Text.RegularExpressions.Regex.IsMatch(documentTitle, @"^(?:سند\s*C\s*12|bon\s+(?:de\s+)?c\s*12)$",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase) ? "" : documentTitle;
+        var padded = lines.ToList();
+        while (padded.Count < RowsPerPage) padded.Add(new DocumentItem());
+
+        <section class="c12-sheet" dir="rtl" aria-label="@($"سند C12 رقم {doc.Number}")">
+            <div class="c12-topline">
+                <strong>نموذج 711-101</strong>
+            </div>
+            <table class="c12-meta-table">
+                <colgroup>
+                    <col style="width: 29%" />
+                    <col style="width: 13%" />
+                    <col style="width: 38%" />
+                    <col style="width: 20%" />
+                </colgroup>
+                <tbody>
+                    <tr>
+                        <td rowspan="2" class="c12-meta-cell c12-formation">
+                            <span class="c12-field-number">1</span>
+                            <div class="c12-meta-label">التشكيلة المعنية بالمحاسبة</div>
+                            <strong>@TextOrDots(accountingParentName)</strong>
+                            <strong>@TextOrDots(accountingUnitName)</strong>
+                        </td>
+                        <td rowspan="2" class="c12-meta-cell c12-unit">
+                            <span class="c12-field-number">2</span>
+                            <div class="c12-meta-label">وحدة المصلحة</div>
+                            <strong dir="ltr">@institutionAcronym</strong>
+                        </td>
+                        <td rowspan="2" class="c12-meta-cell c12-title">
+                            <span class="c12-field-number">3</span>
+                            <div class="c12-title-stack">
+                                <div class="@($"c12-kind-item {(movementKind != "distribution" ? "c12-struck" : "")}")">توزيــــــــــــع</div>
+                                <div class="c12-model-title">سند (1) ج 12 <span dir="ltr">C</span></div>
+                                <div class="@($"c12-kind-item {(movementKind != "restitution" ? "c12-struck" : "")}")">استرجاع</div>
+                                <div class="c12-subtext">
+                                    العتاد <span class="@(hasConsumableItems ? "c12-struck" : null)">غير</span> (2) المستهلك
+                                </div>
+                            </div>
+                        </td>
+                        <td class="c12-meta-cell c12-reference">
+                            <div>
+                                <b>رقم:</b>
+                                <strong class="c12-document-number" dir="ltr">@TextOrDots(DocumentView.C12Number(doc.Number))</strong>
+                            </div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="c12-meta-cell c12-reference">
+                            <div><b>أمر بالحركة:</b> <span dir="ltr">@(snapshot["movement_order"] ?? "")</span></div>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+
+            <div class="c12-lines-wrap">
+                <table class="c12-lines-table">
+                    <colgroup>
+                        <col style="width: 3%" />
+                        <col style="width: 12%" />
+                        <col style="width: 23%" />
+                        <col style="width: 22%" />
+                        <col style="width: 5%" />
+                        <col style="width: 6%" />
+                        <col style="width: 9%" />
+                        <col style="width: 6%" />
+                        <col style="width: 8%" />
+                        <col style="width: 6%" />
+                    </colgroup>
+                    <thead>
+                        <tr>
+                            <th rowspan="2"><span class="c12-field-number">6</span><span>الرقم</span></th>
+                            <th colspan="2" class="c12-group-heading">رقم</th>
+                            <th class="c12-group-heading"><span class="c12-field-number">9</span>تعيين المواد</th>
+                            <th colspan="3" class="c12-quantity-heading">الكميات</th>
+                            <th rowspan="2"><span class="c12-field-number">13</span><span>سعر الوحدة</span></th>
+                            <th rowspan="2"><span class="c12-field-number">14</span><span>الموجود في<br />الوحدة<br />بعد تنفيذ</span></th>
+                            <th rowspan="2"><span class="c12-field-number">15</span><span>تدقيق</span></th>
+                        </tr>
+                        <tr>
+                            <th><span class="c12-field-number">7</span><span>الرمز</span></th>
+                            <th><span class="c12-field-number">8</span><span>المدونة</span></th>
+                            <th><span>و أرقام التسجيل إن وجدت</span></th>
+                            <th><span class="c12-field-number">10</span><span>المطلوبة</span></th>
+                            <th><span class="c12-field-number">11</span><span>المسلمة</span></th>
+                            <th><span class="c12-field-number">12</span><span>الباقية تحت<br />الحساب</span></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @for (var index = 0; index < padded.Count; index++)
+                        {
+                            var line = padded[index];
+                            var hasData = !string.IsNullOrEmpty(line.Nomenclature) || !string.IsNullOrEmpty(line.ArticleCode)
+                                || !string.IsNullOrEmpty(line.SerialNumber) || !string.IsNullOrEmpty(line.RegistrationNumber);
+                            var lineNum = hasData ? ((pageNumber - 1) * RowsPerPage + index + 1).ToString().PadLeft(2, '0') : "";
+                            var serial = (line.SerialNumber ?? "").Trim();
+                            var serialDisplay = serial.Length > 0 ? serial : (hasData ? "/" : "");
+                            var lineNom = DocumentView.CleanLineNomenclature(line.Nomenclature, !string.IsNullOrEmpty(line.ComponentId));
+                            // Les lignes de matériel montrent leur marque et leur modèle à côté de la désignation.
+                            var cleanNom = !string.IsNullOrEmpty(line.EquipmentId) ? DocumentView.C12LineDesignation(lineNom, line.Brand, line.Model) : lineNom;
+                            var qtyLiv = line.QuantityDelivered is null ? "" : DocumentView.Pad2(DocumentView.Num(line.QuantityDelivered));
+                            var qtyReq = line.QuantityRequested is null ? "" : DocumentView.Pad2(DocumentView.Num(line.QuantityRequested));
+                            var bold = BoldItems ? "font-weight: 800;" : "";
+                            <tr @key="@(string.IsNullOrEmpty(line.Id) ? $"blank-{index}" : line.Id)">
+                                <td style="text-align: center; font-weight: bold">@lineNum</td>
+                                <td style="text-align: center"></td>
+                                <td class="c12-designation" style="@(BoldItems ? "font-weight: 800" : null)">
+                                    <span dir="auto">@cleanNom</span>
+                                </td>
+                                <td dir="ltr" style="@($"text-align: center; {bold}")">@serialDisplay</td>
+                                <td style="@($"text-align: center; {bold}")">@qtyReq</td>
+                                <td style="@($"text-align: center; font-weight: {(BoldItems ? "800" : "bold")}")">@qtyLiv</td>
+                                <td style="text-align: center">@DocumentView.Num(line.QuantityRemaining)</td>
+                                <td dir="ltr" style="text-align: center">@DocumentView.Num(line.UnitPrice)</td>
+                                <td style="text-align: center">@(ShowStockBalance ? DocumentView.Num(line.QuantityAfter) : "")</td>
+                                <td style="text-align: center">@(line.AuditNote ?? "")</td>
+                            </tr>
+                        }
+                        <tr class="c12-note-row">
+                            <td colspan="3" rowspan="2" class="c12-strike-note">
+                                <div>أشطب العبارة غير الملائمة</div>
+                                <div><span class="c12-note-mark">(2)</span> العتاد المستهلك أشطب العبارة غير</div>
+                            </td>
+                            @for (var cell = 0; cell < 7; cell++)
+                            {
+                                <td></td>
+                            }
+                        </tr>
+                        <tr class="c12-note-row">
+                            @for (var cell = 0; cell < 7; cell++)
+                            {
+                                <td></td>
+                            }
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <table class="c12-footer-table">
+                <colgroup>
+                    <col style="width: 38%" />
+                    <col style="width: 22%" />
+                    <col style="width: 20%" />
+                    <col style="width: 20%" />
+                </colgroup>
+                <tbody>
+                    <tr>
+                        <td>
+                            <span class="c12-field-number">16</span>
+                            <strong>سبب الحركة</strong>
+                            <div class="c12-movement-reason">@DocumentView.ArabicOnly(snapshot["movement_reason"])</div>
+                            @(SignatureLines((object?)doc.ExecutedAt ?? doc.IssuedAt,
+                                DocumentView.ArabicOnly(DocumentView.First(snapshot["issuer_rank_ar"], snapshot["issuer_rank"])),
+                                DocumentView.ArabicOnly(DocumentView.First(snapshot["issuer_name_ar"], snapshot["issuer_name"], snapshot["issuing_officer"])),
+                                combinedRankName: true))
+                        </td>
+                        <td>
+                            <span class="c12-field-number">17</span>
+                            <strong>العتاد المستلم<br />المعين في العمود رقم 11</strong>
+                            @(SignatureLines(doc.ReceivingValidatedAt, "", ""))
+                        </td>
+                        <td>
+                            <span class="c12-field-number">18</span>
+                            <strong>تأشيرة قائد الوحدة<br />أو رئيس المصلحة</strong>
+                            @(SignatureLines(snapshot["approved_at"],
+                                DocumentView.ArabicOnly(DocumentView.First(snapshot["approver_rank_ar"], snapshot["approver_rank"])),
+                                DocumentView.ArabicOnly(DocumentView.First(snapshot["approver_name_ar"], snapshot["approver_name"]))))
+                        </td>
+                        <td>
+                            <span class="c12-field-number">19</span>
+                            <strong>الملاحظات <span class="c12-for-label">لفائدة</span></strong>
+                            <div class="c12-notes-container">
+                                <div class="c12-benefit-row"><b>المصلحة المستقبلة :</b></div>
+                                <div style="font-size: 8pt">
+                                    <div class="c12-receiving-unit" style="margin-top: 0.8mm; font-weight: 700">@receivingUnitName</div>
+                                </div>
+                                <div style="margin-top: 2mm; font-size: 8pt">
+                                    <b>الرتبة والاسم واللقب :</b>
+                                    <div class="c12-beneficiary-identity" style="margin-top: 0.8mm">
+                                        @(beneficiaryIdentity.Length > 0 ? beneficiaryIdentity : "................................")
+                                    </div>
+                                </div>
+                                @if (observationTitle.Length > 0)
+                                {
+                                    <p style="margin-top: 2mm; font-size: 6.5pt; color: #555">@observationTitle</p>
+                                }
+                                @if (documentNotes.Length > 0 && documentNotes != observationTitle)
+                                {
+                                    <p style="margin-top: 2mm; font-size: 6.5pt; color: #555">@documentNotes</p>
+                                }
+                            </div>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+
+            @* Le numéro en bas à gauche identifie l'exemplaire du formulaire (نسخة 1، 2، 3), pas la page. *@
+            <div class="c12-bottom-page-num">
+                <span>@copyNumber</span>
+            </div>
+        </section>
+    };
+}

@@ -1,0 +1,8 @@
+@using GEMI.Modules.Equipements.Web.Components
+@{ ViewData["Title"] = L.Tr("Inventaire du Matériel Informatique", "جرد العتاد والتجهيزات الإعلامية"); }
+<component type="typeof(EquipmentPage)" render-mode="ServerPrerendered"
+           param-InitialLogisticState="@((string?)ViewBag.LogisticState)"
+           param-InitialTechnicalState="@((string?)ViewBag.TechnicalState)"
+           param-InitialCategoryId="@((string?)ViewBag.CategoryId)"
+           param-InitialReform="@((bool)ViewBag.Reform)"
+           param-InitialAction="@((string?)ViewBag.Action)" />

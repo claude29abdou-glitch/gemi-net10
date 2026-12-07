@@ -1,0 +1,50 @@
+﻿<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <!-- Bogue du runtime .NET 10.0.0 : avec la compatibilité CET (pile fantôme) l'exécutable plante au démarrage
+         dans coreclr.dll (0xc0000005, décalage 0xaa8e4) sur certains postes Windows 10/11 (dotnet/core#10177). -->
+    <CETCompat>false</CETCompat>
+    <RootNamespace>GEMI.Web</RootNamespace>
+    <AssemblyName>GEMI</AssemblyName>
+    <TieredPGO>true</TieredPGO>
+    <ServerGarbageCollection>true</ServerGarbageCollection>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="GEMI.Web.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite.Core" />
+    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" />
+    <PackageReference Include="QuestPDF" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Source Tailwind : compilée vers wwwroot/css/site.css par tools/css/build-css.mjs (poste de développement). -->
+    <None Include="Assets\**" />
+    <Content Remove="Assets\**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Shared\GEMI.SharedKernel\GEMI.SharedKernel.csproj" />
+    <ProjectReference Include="..\Shared\GEMI.SharedUI\GEMI.SharedUI.csproj" />
+    <ProjectReference Include="..\Modules\Identite\Identite.Core\Identite.Core.csproj" />
+    <ProjectReference Include="..\Modules\Identite\Identite.Web\Identite.Web.csproj" />
+    <ProjectReference Include="..\Modules\Organisation\Organisation.Core\Organisation.Core.csproj" />
+    <ProjectReference Include="..\Modules\Organisation\Organisation.Web\Organisation.Web.csproj" />
+    <ProjectReference Include="..\Modules\Equipements\Equipements.Core\Equipements.Core.csproj" />
+    <ProjectReference Include="..\Modules\Equipements\Equipements.Web\Equipements.Web.csproj" />
+    <ProjectReference Include="..\Modules\Documents\Documents.Core\Documents.Core.csproj" />
+    <ProjectReference Include="..\Modules\Documents\Documents.Web\Documents.Web.csproj" />
+    <ProjectReference Include="..\Modules\Consommables\Consommables.Core\Consommables.Core.csproj" />
+    <ProjectReference Include="..\Modules\Consommables\Consommables.Web\Consommables.Web.csproj" />
+    <ProjectReference Include="..\Modules\Acquisitions\Acquisitions.Core\Acquisitions.Core.csproj" />
+    <ProjectReference Include="..\Modules\Acquisitions\Acquisitions.Web\Acquisitions.Web.csproj" />
+    <ProjectReference Include="..\Modules\Maintenance\Maintenance.Core\Maintenance.Core.csproj" />
+    <ProjectReference Include="..\Modules\Maintenance\Maintenance.Web\Maintenance.Web.csproj" />
+  </ItemGroup>
+</Project>

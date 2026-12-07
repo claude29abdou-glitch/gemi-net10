@@ -1,0 +1,3 @@
+@using GEMI.Modules.Organisation.Web.Components
+@{ ViewData["Title"] = L.Tr("Structures, Services & Paramètres", "الهياكل، المصالح والإعدادات"); }
+<component type="typeof(SettingsPage)" render-mode="ServerPrerendered" param-InitialTab="@((string?)ViewBag.Tab)" />

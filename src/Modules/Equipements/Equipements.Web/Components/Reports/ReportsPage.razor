@@ -1,0 +1,477 @@
+@* États de sortie : type d'état, filtres, mise en page, aperçu paginé, PDF, impression et Excel (ex-app/reports/page.jsx). *@
+@implements IDisposable
+@using GEMI.SharedKernel.Events
+@using Microsoft.AspNetCore.Hosting
+@using Microsoft.JSInterop
+@inject IDispatcher Dispatcher
+@inject IDataChangeNotifier DataChanges
+@inject IJSRuntime JS
+@inject IWebHostEnvironment HostEnvironment
+
+@{
+    var type = CurrentType;
+    var allRows = AllRows;
+    var rows = Rows();
+    var options = Options();
+    var chips = ActiveFilters(options);
+    var selectedColumns = SelectedColumns;
+    var selectedKeys = SelectedKeys;
+    var counts = OutputReports.Counts(data);
+    var totals = OutputReports.Totals(typeId, rows, lang);
+    var previewKey = PreviewKey(rows.Count);
+    var previewPageCount = Math.Max(1, (int)Math.Ceiling(rows.Count / (double)PreviewPageSize));
+    var previewPage = previewPosition.Key == previewKey ? Math.Min(previewPosition.Page, previewPageCount) : 1;
+    var previewStart = (previewPage - 1) * PreviewPageSize;
+    var previewRows = rows.Skip(previewStart).Take(PreviewPageSize).ToList();
+    var periodMode = PeriodMode;
+    const string inputClass = "w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-sm font-semibold";
+    const string labelClass = "mb-1 block text-xs font-bold text-slate-700";
+}
+
+<div class="space-y-5 pb-12">
+    @* HEADER *@
+    <div class="rounded-3xl border border-slate-800 bg-[#0b1624] p-6 text-white shadow-xl">
+        <div class="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+            <div>
+                <span class="mb-2 inline-block rounded-full border border-teal-500/30 bg-teal-500/20 px-3 py-1 text-xs font-black uppercase tracking-wider text-teal-300">
+                    PDF · Excel
+                </span>
+                <h1 class="text-2xl font-black sm:text-3xl" style="color: #ffffff">@Tr("États de sortie", "الكشوف والحالات")</h1>
+                <p class="mt-1 text-xs font-medium text-slate-200 sm:text-sm">
+                    @Tr("Choisissez l’état, filtrez les lignes, puis réglez la mise en page avant d’imprimer ou d’exporter.",
+                        "اختر الكشف، صفِّ الأسطر، ثم اضبط إعدادات الكشف قبل الطباعة أو التصدير.")
+                </p>
+            </div>
+            <button type="button" @onclick="() => LoadDataAsync()" disabled="@loading"
+                    class="flex items-center gap-1.5 self-start rounded-xl bg-white/10 px-3.5 py-2 text-xs font-bold text-white hover:bg-white/20">
+                <Icon Name="RefreshCw" Class="@($"h-3.5 w-3.5 {(loading ? "animate-spin" : "")}")" />
+                @Tr("Actualiser", "تحديث البيانات")
+            </button>
+        </div>
+
+        @* REPORT TYPE *@
+        <div class="mt-5 flex flex-wrap gap-2 border-t border-white/10 pt-4">
+            @foreach (var t in OutputReports.Types)
+            {
+                var id = t.Id;
+                <button @key="id" type="button" @onclick="() => SelectType(id)"
+                        class="rounded-xl px-3.5 py-2 text-xs font-black transition-colors @(id == typeId ? "bg-teal-600 text-white shadow-md" : "bg-white/5 text-slate-200 hover:bg-white/15")">
+                    @t.Label(isAr)
+                    @if (!loading)
+                    {
+                        <span class="ms-1.5 rounded-full bg-black/20 px-1.5 py-0.5 font-mono text-[10px]">@counts[id]</span>
+                    }
+                </button>
+            }
+        </div>
+    </div>
+
+    @* Filtres, actions et aperçu à gauche ; mise en page dans une colonne collante à droite. *@
+    <div class="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
+        <div class="min-w-0 space-y-5">
+            @* FILTERS — which rows go into the état *@
+            <section class="rounded-2xl border border-slate-200 bg-white shadow-xs" aria-labelledby="report-filters-title">
+                <div class="flex items-center gap-2 border-b border-slate-100 px-4 py-3">
+                    <Icon Name="Filter" Class="h-4 w-4 text-teal-700" />
+                    <div>
+                        <h2 id="report-filters-title" class="text-sm font-black text-slate-800">@Tr("Filtres", "التصفية")</h2>
+                        <p class="text-xs font-semibold text-slate-500">@Tr("Quelles lignes figurent dans l’état", "الأسطر التي تظهر في الكشف")</p>
+                    </div>
+                </div>
+
+                <div class="space-y-4 p-4">
+                    @if (type.Has("period"))
+                    {
+                        <fieldset>
+                            <legend class="@labelClass">
+                                <Icon Name="CalendarRange" Class="me-1 inline h-3.5 w-3.5 text-teal-700" />
+                                @Tr("Période", "الفترة") · <span class="font-semibold text-slate-500">@type.Period(isAr)</span>
+                            </legend>
+                            <div class="flex flex-wrap gap-1.5" role="radiogroup" aria-label="@Tr("Période", "الفترة")">
+                                @foreach (var choice in PeriodChoices())
+                                {
+                                    var pick = choice.Pick;
+                                    <button @key="choice.Id" type="button" role="radio" aria-checked="@(periodMode == choice.Id ? "true" : "false")" @onclick="pick"
+                                            class="rounded-full border px-3 py-1.5 text-xs font-bold transition-colors @(periodMode == choice.Id ? "border-teal-700 bg-teal-700 text-white" : "border-slate-300 bg-white text-slate-700 hover:border-teal-500 hover:text-teal-800")">
+                                        @choice.Label
+                                    </button>
+                                }
+                            </div>
+                            @if (periodMode == "custom")
+                            {
+                                <div class="mt-2 flex flex-wrap items-center gap-2">
+                                    <label class="flex items-center gap-1.5 text-xs font-bold text-slate-600">
+                                        @Tr("Du", "من")
+                                        <input type="date" value="@filters.From" @onchange="e => filters.From = e.Value?.ToString() ?? string.Empty" class="@inputClass w-auto" />
+                                    </label>
+                                    <label class="flex items-center gap-1.5 text-xs font-bold text-slate-600">
+                                        @Tr("Au", "إلى")
+                                        <input type="date" value="@filters.To" @onchange="e => filters.To = e.Value?.ToString() ?? string.Empty" class="@inputClass w-auto" />
+                                    </label>
+                                </div>
+                            }
+                        </fieldset>
+                    }
+
+                    <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                        <label class="sm:col-span-2 lg:col-span-3">
+                            <span class="@labelClass">@Tr("Recherche libre", "بحث حر")</span>
+                            <input @bind="filters.Search" @bind:event="oninput"
+                                   placeholder="@Tr("N° inventaire, désignation, S/N…", "رقم الجرد، التسمية، الرقم التسلسلي…")"
+                                   class="@inputClass" />
+                        </label>
+
+                        @if (type.Has("situation"))
+                        {
+                            <label>
+                                <span class="@labelClass">@Tr("Situation", "الوضعية")</span>
+                                <select @bind="filters.Situation" class="@inputClass">
+                                    <option value="">@Tr("Toutes les situations", "كل الوضعيات")</option>
+                                    <option value="stock">@Tr("En magasin", "بالمخزن")</option>
+                                    <option value="distributed">@Tr("Distribués", "موزع")</option>
+                                    <option value="internal">@Tr("Maintenance interne", "صيانة داخلية")</option>
+                                    <option value="external">@Tr("Réparation externe", "تصليح خارجي")</option>
+                                </select>
+                            </label>
+                        }
+
+                        @if (type.Has("person"))
+                        {
+                            <label>
+                                <span class="@labelClass">@Tr("Nom de la personne", "اسم الشخص")</span>
+                                <input list="report-persons" @bind="filters.Person" @bind:event="oninput"
+                                       placeholder="@Tr("Nom, prénom…", "الاسم واللقب…")" class="@inputClass" />
+                                <datalist id="report-persons">
+                                    @foreach (var name in options.Persons)
+                                    {
+                                        <option value="@name"></option>
+                                    }
+                                </datalist>
+                            </label>
+                        }
+
+                        @if (type.Has("service"))
+                        {
+                            <label>
+                                <span class="@labelClass">@Tr("Service / structure", "المصلحة / الهيكل")</span>
+                                <select @bind="filters.Service" class="@inputClass">
+                                    <option value="">@Tr("Tous", "الكل")</option>
+                                    @foreach (var value in options.Services)
+                                    {
+                                        <option value="@value">@value</option>
+                                    }
+                                </select>
+                            </label>
+                        }
+
+                        @if (type.Has("place"))
+                        {
+                            <label>
+                                <span class="@labelClass">@Tr("Magasin", "المخزن")</span>
+                                <select @bind="filters.Place" class="@inputClass">
+                                    <option value="">@Tr("Tous", "الكل")</option>
+                                    @foreach (var value in options.Places)
+                                    {
+                                        <option value="@value">@value</option>
+                                    }
+                                </select>
+                            </label>
+                        }
+
+                        @if (type.Has("category"))
+                        {
+                            <label>
+                                <span class="@labelClass">@Tr("Catégorie", "الصنف")</span>
+                                <select @bind="filters.Category" class="@inputClass">
+                                    <option value="">@Tr("Toutes", "الكل")</option>
+                                    @foreach (var value in options.Categories)
+                                    {
+                                        <option value="@value">@value</option>
+                                    }
+                                </select>
+                            </label>
+                        }
+
+                        @if (type.Has("state"))
+                        {
+                            <label>
+                                <span class="@labelClass">@(typeId == "mCons" ? Tr("Niveau de stock", "مستوى المخزون") : Tr("État technique", "الحالة التقنية"))</span>
+                                <select @bind="filters.State" class="@inputClass">
+                                    <option value="">@Tr("Tous", "الكل")</option>
+                                    @foreach (var state in options.States)
+                                    {
+                                        <option value="@state.Value">@state.Label</option>
+                                    }
+                                </select>
+                            </label>
+                        }
+                    </div>
+                </div>
+
+                @* Filtres actifs : ce à quoi l'état est limité, un clic pour retirer chacun *@
+                <div class="flex flex-wrap items-center gap-1.5 rounded-b-2xl border-t border-slate-100 bg-slate-50 px-4 py-2.5">
+                    @if (chips.Count == 0)
+                    {
+                        <span class="text-xs font-semibold text-slate-500">@Tr("Aucun filtre : toutes les lignes sont incluses.", "بدون تصفية: كل الأسطر مدرجة.")</span>
+                    }
+                    else
+                    {
+                        <span class="text-xs font-bold text-slate-600">@Tr("Filtres actifs", "التصفية المفعلة") :</span>
+                        @foreach (var chip in chips)
+                        {
+                            var clear = chip.Clear;
+                            <span @key="chip.Key" class="inline-flex items-center gap-1 rounded-full border border-teal-300 bg-white py-0.5 pe-1 ps-2.5 text-xs font-bold text-teal-900">
+                                <span class="font-semibold text-slate-500">@chip.Label :</span> @chip.Value
+                                <button type="button" @onclick="clear" class="rounded-full p-0.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600"
+                                        aria-label="@($"{Tr("Retirer le filtre", "إزالة التصفية")} {chip.Label}")">
+                                    <Icon Name="X" Class="h-3.5 w-3.5" />
+                                </button>
+                            </span>
+                        }
+                        <button type="button" @onclick="ClearAllFilters" class="ms-auto inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-bold text-slate-600 hover:text-rose-600">
+                            <Icon Name="RotateCcw" Class="h-3.5 w-3.5" />@Tr("Tout effacer", "مسح الكل")
+                        </button>
+                    }
+                </div>
+            </section>
+
+            @* ACTIONS *@
+            <div class="flex flex-wrap items-center gap-2 rounded-2xl border border-teal-200 bg-teal-50/50 p-3">
+                <span class="text-xs font-black text-slate-700">
+                    @(loading ? Tr("Chargement…", "جاري التحميل…") : Tr($"{rows.Count} ligne(s) sur {allRows.Count}", $"{rows.Count} سطر من أصل {allRows.Count}"))
+                </span>
+                @if (message is not null)
+                {
+                    <span class="text-xs font-bold @(message.Tone == "ok" ? "text-emerald-700" : "text-rose-600")">@message.Text</span>
+                }
+                <div class="ms-auto flex flex-wrap gap-2">
+                    <button type="button" @onclick="HandlePdf" disabled="@(loading || busy != "" || selectedKeys.Count == 0)"
+                            class="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-black text-white shadow-sm hover:bg-teal-800 disabled:opacity-50">
+                        @if (busy == "pdf")
+                        {
+                            <Icon Name="Loader2" Class="h-4 w-4 animate-spin" />
+                        }
+                        else
+                        {
+                            <Icon Name="FileDown" Class="h-4 w-4" />
+                        }
+                        @Tr("Télécharger le PDF", "تنزيل PDF")
+                    </button>
+                    <button type="button" @onclick="HandlePrint" disabled="@(loading || selectedKeys.Count == 0)"
+                            class="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-black text-slate-700 shadow-sm hover:bg-slate-50 disabled:opacity-50">
+                        <Icon Name="Printer" Class="h-4 w-4" />@Tr("Imprimer", "طباعة")
+                    </button>
+                    <button type="button" @onclick="HandleExcel" disabled="@(loading || busy != "" || selectedKeys.Count == 0)"
+                            class="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-black text-slate-700 shadow-sm hover:bg-slate-50 disabled:opacity-50">
+                        <Icon Name="FileSpreadsheet" Class="h-4 w-4" />Excel
+                    </button>
+                </div>
+            </div>
+
+            @* PREVIEW *@
+            <section class="rounded-2xl border border-slate-200 bg-white shadow-xs">
+                <div class="flex flex-wrap items-baseline gap-2 border-b border-slate-100 px-4 py-3">
+                    <h2 class="text-sm font-black text-slate-800">@Tr("Aperçu", "معاينة") — @Title</h2>
+                    @if (rows.Count > PreviewPageSize)
+                    {
+                        <span class="text-[11px] font-bold text-slate-500">
+                            @Tr($"Lignes {previewStart + 1}–{previewStart + previewRows.Count} sur {rows.Count} ; l’export contient toutes les lignes.",
+                                $"الأسطر {previewStart + 1}–{previewStart + previewRows.Count} من {rows.Count}؛ التصدير يشمل كل الأسطر.")
+                        </span>
+                    }
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-xs">
+                        <thead class="bg-slate-50 text-slate-600">
+                            <tr>
+                                <th class="px-2 py-2 text-center font-black">N°</th>
+                                @foreach (var col in selectedColumns)
+                                {
+                                    var key = col.Key;
+                                    <th @key="key" class="cursor-pointer whitespace-nowrap px-2 py-2 font-black hover:text-teal-700 @col.AlignClass" @onclick="() => SortBy(key)">
+                                        @col.Label(isAr)@(sortKey == key ? (sortDirection == "asc" ? " ▲" : " ▼") : "")
+                                    </th>
+                                }
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @for (var index = 0; index < previewRows.Count; index++)
+                            {
+                                var row = previewRows[index];
+                                <tr @key="previewStart + index" class="border-t border-slate-100 hover:bg-slate-50/60">
+                                    <td class="px-2 py-1.5 text-center font-mono text-slate-400">@(previewStart + index + 1)</td>
+                                    @foreach (var col in selectedColumns)
+                                    {
+                                        <td class="px-2 py-1.5 text-slate-800 @(col.Mono ? "font-mono" : "") @col.AlignClass" dir="@(col.Mono ? "ltr" : null)">@row[col.Key]</td>
+                                    }
+                                </tr>
+                            }
+                            @if (!loading && rows.Count == 0)
+                            {
+                                <tr>
+                                    <td colspan="@(selectedColumns.Count + 1)" class="px-4 py-8 text-center font-bold text-slate-500">
+                                        @if (allRows.Count > 0)
+                                        {
+                                            @Tr("Aucun élément ne correspond aux filtres.", "لا توجد عناصر مطابقة للتصفية.")
+                                        }
+                                        else
+                                        {
+                                            <div class="space-y-3">
+                                                <p>
+                                                    @(typeId.StartsWith('d')
+                                                        ? Tr("Aucune sortie enregistrée : cet état se remplit après l’exécution d’un bon C12 (équipements) ou d’une sortie de consommables.",
+                                                             "لا توجد أي عملية خروج مسجلة: يمتلئ هذا الكشف بعد تنفيذ سند C12 (للعتاد) أو إخراج مستهلكات.")
+                                                        : Tr("Aucun élément enregistré pour ce type d’état.", "لا توجد عناصر مسجلة لهذا النوع من الكشوف."))
+                                                </p>
+                                                <div class="flex flex-wrap justify-center gap-2">
+                                                    @foreach (var other in OutputReports.Types.Where(t => t.Id != typeId && counts[t.Id] > 0))
+                                                    {
+                                                        var otherId = other.Id;
+                                                        <button @key="otherId" type="button" @onclick="() => SelectType(otherId)"
+                                                                class="rounded-xl border border-teal-300 bg-white px-3 py-1.5 text-xs font-black text-teal-800 hover:bg-teal-50">
+                                                            @other.Label(isAr) (@counts[otherId])
+                                                        </button>
+                                                    }
+                                                </div>
+                                            </div>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                @if (previewPageCount > 1)
+                {
+                    <div class="flex items-center justify-center gap-3 border-t border-slate-100 px-4 py-3 text-xs font-bold text-slate-700">
+                        <button type="button" disabled="@(previewPage == 1)" @onclick="() => previewPosition = (previewKey, previewPage - 1)"
+                                class="rounded-lg border border-slate-300 px-3 py-1.5 hover:bg-slate-50 disabled:opacity-40">@Tr("Précédent", "السابق")</button>
+                        <span>@Tr($"Page {previewPage} / {previewPageCount}", $"الصفحة {previewPage} / {previewPageCount}")</span>
+                        <button type="button" disabled="@(previewPage == previewPageCount)" @onclick="() => previewPosition = (previewKey, previewPage + 1)"
+                                class="rounded-lg border border-slate-300 px-3 py-1.5 hover:bg-slate-50 disabled:opacity-40">@Tr("Suivant", "التالي")</button>
+                    </div>
+                }
+                @if (withTotals && rows.Count > 0)
+                {
+                    <div class="flex flex-wrap gap-x-6 gap-y-1 border-t border-slate-100 px-4 py-3 text-xs font-black text-slate-700">
+                        @foreach (var total in totals)
+                        {
+                            <span @key="total.Label">@total.Label : @total.Value</span>
+                        }
+                    </div>
+                }
+            </section>
+        </div>
+
+        <aside class="xl:sticky xl:top-4 xl:max-h-[calc(100vh-2rem)] xl:overflow-y-auto">
+            @* LAYOUT — comment l'état est imprimé / exporté (ne change pas les lignes incluses) *@
+            <section class="rounded-2xl border border-slate-200 bg-white shadow-xs" aria-labelledby="report-layout-title">
+                <div class="flex items-center gap-2 border-b border-slate-100 px-4 py-3">
+                    <Icon Name="SlidersHorizontal" Class="h-4 w-4 text-teal-700" />
+                    <div>
+                        <h2 id="report-layout-title" class="text-sm font-black text-slate-800">@Tr("Mise en page de l’état", "إعدادات الكشف")</h2>
+                        <p class="text-xs font-semibold text-slate-500">@Tr("Titre, présentation et colonnes du document", "عنوان الوثيقة وشكلها وأعمدتها")</p>
+                    </div>
+                </div>
+
+                <div class="space-y-3 p-4">
+                    <label class="block">
+                        <span class="@labelClass">@Tr("Titre de l’état", "عنوان الكشف")</span>
+                        <input @bind="customTitle" @bind:event="oninput" placeholder="@type.Title(isAr)" class="@inputClass" />
+                    </label>
+
+                    <div>
+                        <span class="@labelClass">@Tr("Orientation", "اتجاه الصفحة")</span>
+                        <div class="grid grid-cols-2 gap-1 rounded-xl border border-slate-300 p-1" role="radiogroup" aria-label="@Tr("Orientation", "اتجاه الصفحة")">
+                            @foreach (var (value, label) in new[] { ("landscape", Tr("A4 paysage", "A4 أفقي")), ("portrait", Tr("A4 portrait", "A4 عمودي")) })
+                            {
+                                var choice = value;
+                                <button @key="choice" type="button" role="radio" aria-checked="@(orientation == choice ? "true" : "false")" @onclick="() => orientation = choice"
+                                        class="rounded-lg px-2 py-1.5 text-xs font-bold @(orientation == choice ? "bg-teal-700 text-white" : "text-slate-700 hover:bg-slate-100")">
+                                    @label
+                                </button>
+                            }
+                        </div>
+                    </div>
+
+                    <label class="block">
+                        <span class="@labelClass">@Tr("Trier par", "الترتيب حسب")</span>
+                        <div class="flex gap-1.5">
+                            <select @bind="sortKey" class="@inputClass">
+                                <option value="">@Tr("Ordre par défaut", "الترتيب الافتراضي")</option>
+                                @foreach (var col in selectedColumns)
+                                {
+                                    <option value="@col.Key">@col.Label(isAr)</option>
+                                }
+                            </select>
+                            <button type="button" disabled="@(sortKey == "")" @onclick='() => sortDirection = sortDirection == "asc" ? "desc" : "asc"'
+                                    title="@(sortDirection == "asc" ? Tr("Croissant", "تصاعدي") : Tr("Décroissant", "تنازلي"))"
+                                    aria-label="@(sortDirection == "asc" ? Tr("Croissant", "تصاعدي") : Tr("Décroissant", "تنازلي"))"
+                                    class="rounded-xl border border-slate-300 px-2 text-slate-600 disabled:opacity-40">
+                                <Icon Name="@(sortDirection == "asc" ? "ArrowUp" : "ArrowDown")" Class="h-3.5 w-3.5" />
+                            </button>
+                        </div>
+                    </label>
+
+                    <label class="inline-flex items-center gap-2 text-xs font-bold text-slate-700">
+                        <input type="checkbox" @bind="withTotals" />
+                        @Tr("Afficher les totaux en bas de l’état", "إظهار المجاميع أسفل الكشف")
+                    </label>
+                </div>
+
+                <div class="border-t border-slate-100 p-4">
+                    <div class="mb-2 flex items-center gap-1.5 text-xs font-black text-slate-800">
+                        <Icon Name="Columns3" Class="h-4 w-4 text-teal-700" />
+                        @Tr("Colonnes", "الأعمدة") <span class="font-semibold text-slate-500">(@selectedColumns.Count)</span>
+                        <button type="button" @onclick="() => UpdateColumns(OutputReports.DefaultColumnKeys(typeId))"
+                                class="ms-auto inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-bold text-slate-600 hover:text-teal-700">
+                            <Icon Name="RotateCcw" Class="h-3.5 w-3.5" />@Tr("Par défaut", "الافتراضي")
+                        </button>
+                    </div>
+
+                    <ol class="space-y-1">
+                        @for (var i = 0; i < selectedColumns.Count; i++)
+                        {
+                            var index = i;
+                            var col = selectedColumns[i];
+                            <li @key="col.Key" class="flex items-center gap-1.5 rounded-lg border border-teal-200 bg-teal-50 px-2 py-1 text-xs font-bold text-teal-900">
+                                <span class="w-5 text-center font-mono text-xs text-teal-700">@(index + 1)</span>
+                                <span class="flex-1 truncate">@col.Label(isAr)</span>
+                                <button type="button" @onclick="() => MoveColumn(index, -1)" disabled="@(index == 0)" class="rounded p-0.5 hover:bg-teal-100 disabled:opacity-30" aria-label="@Tr("Monter", "إلى الأعلى")">
+                                    <Icon Name="ArrowUp" Class="h-3.5 w-3.5" />
+                                </button>
+                                <button type="button" @onclick="() => MoveColumn(index, 1)" disabled="@(index == selectedColumns.Count - 1)" class="rounded p-0.5 hover:bg-teal-100 disabled:opacity-30" aria-label="@Tr("Descendre", "إلى الأسفل")">
+                                    <Icon Name="ArrowDown" Class="h-3.5 w-3.5" />
+                                </button>
+                                <button type="button" @onclick="() => ToggleColumn(col.Key)" class="rounded p-0.5 text-rose-600 hover:bg-rose-50" aria-label="@Tr("Retirer", "حذف")">
+                                    <Icon Name="X" Class="h-3.5 w-3.5" />
+                                </button>
+                            </li>
+                        }
+                        @if (selectedColumns.Count == 0)
+                        {
+                            <li class="rounded-lg border border-dashed border-rose-300 px-2 py-2 text-center text-xs font-bold text-rose-600">
+                                @Tr("Choisissez au moins une colonne.", "اختر عموداً واحداً على الأقل.")
+                            </li>
+                        }
+                    </ol>
+
+                    @if (Catalog.Any(c => !selectedKeys.Contains(c.Key)))
+                    {
+                        <div class="mb-1.5 mt-3 text-xs font-bold text-slate-600">@Tr("Ajouter une colonne", "إضافة عمود")</div>
+                        <div class="flex flex-wrap gap-1.5">
+                            @foreach (var col in Catalog.Where(c => !selectedKeys.Contains(c.Key)))
+                            {
+                                var key = col.Key;
+                                <button @key="key" type="button" @onclick="() => ToggleColumn(key)"
+                                        class="rounded-full border border-slate-300 bg-white px-2.5 py-1 text-xs font-bold text-slate-700 hover:border-teal-500 hover:text-teal-700">
+                                    + @col.Label(isAr)
+                                </button>
+                            }
+                        </div>
+                    }
+                </div>
+            </section>
+        </aside>
+    </div>
+</div>

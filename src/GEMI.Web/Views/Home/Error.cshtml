@@ -1,0 +1,13 @@
+@{
+    Layout = "_BlankLayout";
+    var code = ViewBag.Code is int c ? c : 500;
+}
+<div class="min-h-screen flex items-center justify-center p-6">
+    <div class="max-w-md w-full rounded-2xl bg-white border border-slate-200 shadow-xl p-8 text-center">
+        <div class="text-5xl font-black text-teal-800 font-mono">@code</div>
+        <p class="mt-3 text-sm font-semibold text-slate-700">
+            @(code == 404 ? L.Tr("Page introuvable.", "الصفحة غير موجودة.") : L.Tr("Une erreur est survenue.", "حدث خطأ في الخادم."))
+        </p>
+        <a href="/" class="mt-6 inline-flex rounded-xl bg-teal-700 px-5 py-2 text-sm font-bold text-white hover:bg-teal-800">@L.T("dashboard")</a>
+    </div>
+</div>

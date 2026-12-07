@@ -1,0 +1,695 @@
+@* Stock des consommables : articles, réceptions, registre, mouvements et rapports, catégories, import (ex-app/consumables/page.jsx). *@
+@implements IDisposable
+@using GEMI.Modules.Consommables.Core.Features.Stock
+@using GEMI.SharedKernel.Catalog
+@using GEMI.SharedKernel.Events
+@using GEMI.SharedKernel.Security
+@using Microsoft.JSInterop
+@inject IDispatcher Dispatcher
+@inject ICurrentUser CurrentUser
+@inject IDataChangeNotifier DataChanges
+@inject ConfirmService Confirm
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+
+<ConfirmHost />
+
+<div class="consumables-page space-y-6">
+    @* Top Header *@
+    <div class="bg-white border border-slate-200 rounded-2xl shadow-sm p-6 flex flex-col lg:flex-row gap-4 lg:items-center lg:justify-between">
+        <div class="flex items-center gap-3">
+            <div class="h-11 w-11 rounded-xl bg-cyan-700 text-white flex items-center justify-center shadow-md shadow-cyan-900/20">
+                <Icon Name="PackageOpen" Class="h-5 w-5" />
+            </div>
+            <div>
+                <h1 class="text-2xl font-black text-slate-800">@T("title")</h1>
+                <p class="text-sm text-slate-500">@T("subtitle")</p>
+            </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+            @if (canManageConsumables)
+            {
+                <button type="button" @onclick="() => showCategoryModal = true"
+                        class="inline-flex items-center gap-2 rounded-xl bg-slate-800 hover:bg-slate-900 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition-all">
+                    <Icon Name="Tags" Class="h-4 w-4 text-emerald-400" />
+                    <span>@T("manageCategories")</span>
+                    <span class="px-1.5 py-0.5 rounded-full bg-slate-700 text-[10px] text-slate-200">@categories.Count</span>
+                </button>
+                <button type="button" @onclick="OpenNewArticle"
+                        class="inline-flex items-center gap-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition-all">
+                    <Icon Name="Plus" Class="h-4 w-4" />
+                    <span>@T("newArticle")</span>
+                </button>
+                <button type="button" @onclick='() => OpenReceipt("")'
+                        class="inline-flex items-center gap-2 rounded-xl bg-cyan-700 hover:bg-cyan-800 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition-all">
+                    <Icon Name="ShoppingCart" Class="h-4 w-4" />
+                    <span>@T("receipt")</span>
+                </button>
+                @if (unassignedReceipts.Count > 0)
+                {
+                    <button type="button" @onclick="() => OpenAllocation(null)"
+                            class="inline-flex items-center gap-2 rounded-xl bg-violet-700 hover:bg-violet-800 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition-all">
+                        <Icon Name="Edit" Class="h-4 w-4" />
+                        <span>@T("assignReceipts") (@unassignedReceipts.Count)</span>
+                    </button>
+                }
+                <button type="button" @onclick="() => showImportModal = true"
+                        class="inline-flex items-center gap-2 rounded-xl bg-amber-600 hover:bg-amber-700 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition-all">
+                    <Icon Name="Upload" Class="h-4 w-4" />
+                    <span>@L.Tr("Importer (Word / Excel)", "استيراد (Word / Excel)")</span>
+                </button>
+            }
+        </div>
+    </div>
+
+    @if (!string.IsNullOrEmpty(feedbackMessage))
+    {
+        <div class="rounded-xl border p-4 flex items-center gap-3 text-sm font-bold @(feedbackType == "success" ? "bg-emerald-50 border-emerald-200 text-emerald-800" : "bg-rose-50 border-rose-200 text-rose-800")">
+            <Icon Name="@(feedbackType == "success" ? "CheckCircle" : "AlertCircle")" Class="h-5 w-5 flex-shrink-0" />
+            <span>@feedbackMessage</span>
+        </div>
+    }
+
+    @* Summary KPI Cards *@
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        @foreach (var (label, value, icon, colorClass) in new[]
+        {
+            (T("articles"), PeopleAndUnits.Number(summary.Articles), "PackageOpen", "text-cyan-700 bg-cyan-50 border-cyan-100"),
+            (T("totalStock"), PeopleAndUnits.Number(summary.StockQuantity), "Boxes", "text-emerald-700 bg-emerald-50 border-emerald-100"),
+            (T("lowStock"), PeopleAndUnits.Number(summary.LowStock), "AlertTriangle", "text-amber-700 bg-amber-50 border-amber-100"),
+        })
+        {
+            <div class="bg-white border border-slate-200 rounded-2xl p-5 flex items-center gap-4 shadow-sm">
+                <div class="h-12 w-12 rounded-xl flex items-center justify-center border @colorClass">
+                    <Icon Name="@icon" Class="h-6 w-6" />
+                </div>
+                <div>
+                    <div class="text-xs font-bold text-slate-500">@label</div>
+                    <div class="text-2xl font-black text-slate-800">@value</div>
+                </div>
+            </div>
+        }
+    </div>
+
+    @* Main Articles Table *@
+    <section class="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
+        <div class="p-4 border-b border-slate-200 flex flex-col sm:flex-row gap-3 sm:items-center sm:justify-between">
+            <div class="flex items-center gap-2">
+                <h2 class="font-black text-slate-800">@T("articles")</h2>
+                <span class="text-xs text-slate-400 font-bold">(@items.Count)</span>
+            </div>
+            <div class="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
+                <select @bind="filterCategoryId" @bind:after="ScheduleLoad" class="border border-slate-300 rounded-xl px-3 py-2 text-xs bg-white font-medium">
+                    <option value="">@T("allCategories")</option>
+                    <CategoryOptions Categories="categoryRefs" IsConsumable="true" IncludeCode="true" />
+                </select>
+                <select @bind="filterLocation" @bind:after="ScheduleLoad" class="border border-slate-300 rounded-xl px-3 py-2 text-xs bg-white font-medium">
+                    <option value="">@T("allLocations")</option>
+                    <option value="موزع">@(L.IsAr ? "موزع" : "Distribué")</option>
+                    <option value="المخزن الرئيسي">@(L.IsAr ? "المخزن الرئيسي" : "Magasin Principal")</option>
+                    <option value="المخزن 2">@(L.IsAr ? "المخزن 2" : "Magasin 2")</option>
+                </select>
+                <div class="relative w-full sm:w-72">
+                    <Icon Name="Search" Class="absolute start-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                    <input @bind="filterSearch" @bind:event="oninput" @bind:after="ScheduleLoad" placeholder="@T("search")"
+                           class="w-full ps-10 pe-3 py-2 border border-slate-300 rounded-xl text-xs" />
+                </div>
+            </div>
+        </div>
+
+        <div class="overflow-x-auto">
+            <table class="w-full text-xs text-start">
+                <thead class="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
+                    <tr>
+                        @foreach (var (column, key) in ArticleColumns)
+                        {
+                            <SortableTableHeader Column="@column" Label="@T(key)" SortBy="@articleSortBy" SortDirection="@articleSortDirection"
+                                                 OnSort="ToggleArticleSort" Class="px-4 py-3 text-start" />
+                        }
+                        <th class="px-4 py-3 text-start">@T("actions")</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                    @if (loading)
+                    {
+                        <tr><td colspan="10" class="p-10 text-center text-slate-400">...</td></tr>
+                    }
+                    else if (items.Count == 0)
+                    {
+                        <tr><td colspan="10" class="p-10 text-center text-slate-400">@T("noItems")</td></tr>
+                    }
+                    else
+                    {
+                        foreach (var item in SortedItems)
+                        {
+                            var isLow = item.StockQuantity <= item.MinimumStock;
+                            var metadataSummary = ConsumablesView.MetadataSummary(item, L.Language);
+                            <tr @key="item.Id" class="hover:bg-slate-50/70 transition-colors @(isLow ? "bg-amber-50/40" : "")">
+                                <td class="px-4 py-3 whitespace-nowrap font-mono font-bold text-cyan-800">@item.Code</td>
+                                <td class="min-w-[16rem] px-4 py-3 font-bold text-slate-800">
+                                    @item.Designation
+                                    @if (metadataSummary.Length > 0)
+                                    {
+                                        <span class="mt-1 block max-w-sm text-[10px] font-medium text-cyan-700">@metadataSummary</span>
+                                    }
+                                </td>
+                                <td class="px-4 py-3">
+                                    <span class="inline-flex items-center whitespace-nowrap px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                                        @(L.IsAr ? ConsumablesView.First(item.CategoryNameAr, item.Category) ?? "—" : ConsumablesView.First(item.CategoryNameFr, item.Category) ?? "—")
+                                    </span>
+                                </td>
+                                <td class="px-4 py-3 text-slate-600">@PeopleAndUnits.UnitName(item.UnitOfMeasure, L.Language)</td>
+                                <td class="px-4 py-3">
+                                    @if (item.LocationName == "موزع")
+                                    {
+                                        <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-100 text-blue-800 border border-blue-200">@(L.IsAr ? "موزع" : "Distribué")</span>
+                                    }
+                                    else if (item.LocationName == "المخزن الرئيسي")
+                                    {
+                                        <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">@(L.IsAr ? "المخزن الرئيسي" : "Magasin Principal")</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-purple-100 text-purple-800 border border-purple-200">
+                                            @(L.IsAr ? ConsumablesView.First(item.WarehouseNameAr, item.WarehouseName) ?? "المخزن 2" : ConsumablesView.First(item.WarehouseNameFr) ?? "Magasin 2")
+                                        </span>
+                                    }
+                                </td>
+                                <td class="px-4 py-3 font-black text-slate-900">
+                                    <span class="@(isLow ? "text-amber-700 font-black" : "")">@PeopleAndUnits.Number(item.StockQuantity)</span>
+                                </td>
+                                <td class="px-4 py-3 text-slate-500">@PeopleAndUnits.Number(item.MinimumStock)</td>
+                                <td class="px-4 py-3 text-emerald-700 font-semibold">@PeopleAndUnits.Number(item.TotalReceived)</td>
+                                <td class="px-4 py-3 text-cyan-700 font-semibold">@PeopleAndUnits.Number(item.TotalDistributed)</td>
+                                <td class="px-4 py-3">
+                                    @if (canManageConsumables)
+                                    {
+                                        <div class="flex items-center gap-1.5">
+                                            <button type="button" @onclick="() => OpenReceipt(item.Id)"
+                                                    class="rounded-lg bg-cyan-50 hover:bg-cyan-100 text-cyan-800 border border-cyan-200 px-2.5 py-1 font-bold transition-colors">
+                                                @T("receive")
+                                            </button>
+                                            <button type="button" @onclick="() => OpenEditArticle(item)" title="@T("edit")"
+                                                    class="rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 p-1.5 transition-colors">
+                                                <Icon Name="Edit" Class="h-3.5 w-3.5" />
+                                            </button>
+                                        </div>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    @* Registre des réceptions *@
+    <section class="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
+        <button type="button" @onclick="() => showReceiptRegister = !showReceiptRegister"
+                class="w-full p-4 flex items-center justify-between text-start font-black text-slate-800">
+            <span>@T("receiptRegister") (@receipts.Count)</span>
+            <span class="text-xs text-cyan-700">@(showReceiptRegister ? "−" : "+")</span>
+        </button>
+        @if (showReceiptRegister)
+        {
+            <div class="max-h-96 overflow-auto border-t border-slate-200">
+                <table class="w-full text-xs text-start">
+                    <thead class="sticky top-0 bg-slate-50 text-slate-700">
+                        <tr>
+                            <th class="px-4 py-2 text-start">@T("article")</th>
+                            <th class="px-4 py-2 text-start">@T("quantity")</th>
+                            <th class="px-4 py-2 text-start">@T("purchaseOrder")</th>
+                            <th class="px-4 py-2 text-start">@T("receiptDate")</th>
+                            <th class="px-4 py-2 text-start">@T("actions")</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100">
+                        @foreach (var receipt in receipts)
+                        {
+                            <tr @key="receipt.Id">
+                                <td class="px-4 py-2"><strong>@receipt.Code</strong> — @receipt.Designation</td>
+                                <td class="px-4 py-2 whitespace-nowrap">@PeopleAndUnits.Number(receipt.Quantity)</td>
+                                <td class="px-4 py-2 whitespace-nowrap">@(string.IsNullOrEmpty(receipt.PurchaseOrderNumber) ? "—" : receipt.PurchaseOrderNumber)</td>
+                                <td class="px-4 py-2 whitespace-nowrap">@DateFormat.Date(receipt.ReceiptDate)</td>
+                                <td class="px-4 py-2">
+                                    @if (canManageConsumables && string.IsNullOrEmpty(receipt.PurchaseOrderNumber) && receipt.Quantity > 0)
+                                    {
+                                        <button type="button" @onclick="() => OpenAllocation(receipt)"
+                                                class="rounded-lg bg-violet-50 px-2 py-1 font-bold text-violet-800 hover:bg-violet-100">
+                                            @T("edit")
+                                        </button>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+
+    @* Movements and Consumption Reports *@
+    <section class="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
+        <div class="p-4 border-b border-slate-200 space-y-3">
+            <div class="flex items-center justify-between">
+                <h2 class="font-black text-slate-800">@T("reports")</h2>
+                <button type="button" @onclick="ExportReport"
+                        class="inline-flex items-center gap-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-3 py-2 text-xs font-bold text-emerald-800 transition-colors">
+                    <Icon Name="FileSpreadsheet" Class="h-4 w-4" />
+                    <span>@T("export")</span>
+                </button>
+            </div>
+            <div class="grid grid-cols-2 lg:grid-cols-6 gap-2">
+                <select @bind="filterYear" @bind:after="ScheduleLoad" class="border border-slate-300 rounded-xl px-2 py-2 text-xs">
+                    <option value="">@T("allYears")</option>
+                    @for (var offset = 0; offset <= 5; offset++)
+                    {
+                        var year = DateTime.Today.Year - offset;
+                        <option value="@year">@year</option>
+                    }
+                </select>
+                <select @bind="filterPersonnelId" @bind:after="ScheduleLoad" class="border border-slate-300 rounded-xl px-2 py-2 text-xs">
+                    <option value="">@T("allPeople")</option>
+                    @foreach (var p in personnel.Where(p => p.Status == "ACTIVE"))
+                    {
+                        <option value="@p.Id">@(L.IsAr ? ConsumablesView.First(p.FullNameAr) ?? $"{p.LastName} {p.FirstName}" : $"{p.LastName} {p.FirstName}")</option>
+                    }
+                </select>
+                <select @bind="filterArticleId" @bind:after="ScheduleLoad" class="border border-slate-300 rounded-xl px-2 py-2 text-xs">
+                    <option value="">@T("allArticles")</option>
+                    @foreach (var item in items)
+                    {
+                        <option value="@item.Id">@item.Code - @item.Designation</option>
+                    }
+                </select>
+                <input @bind="filterDocumentNumber" @bind:event="oninput" @bind:after="ScheduleLoad" placeholder="@T("c12")"
+                       class="border border-slate-300 rounded-xl px-3 py-2 text-xs" />
+            </div>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="w-full text-xs">
+                <thead class="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
+                    <tr>
+                        @foreach (var (column, key) in MovementColumns)
+                        {
+                            <SortableTableHeader Column="@column" Label="@T(key)" SortBy="@movementSortBy" SortDirection="@movementSortDirection"
+                                                 OnSort="ToggleMovementSort" Class="px-4 py-3 text-start" />
+                        }
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                    @if (movements.Count == 0)
+                    {
+                        <tr><td colspan="7" class="p-10 text-center text-slate-400">@T("noMovements")</td></tr>
+                    }
+                    else
+                    {
+                        foreach (var movement in SortedMovements)
+                        {
+                            <tr @key="movement.Id" class="hover:bg-slate-50/70">
+                                <td class="px-4 py-3 whitespace-nowrap text-slate-600">@DateFormat.DateTimeText(movement.OccurredAt)</td>
+                                <td class="px-4 py-3">
+                                    <span class="font-mono font-bold text-cyan-800">@movement.Code</span>
+                                    <span class="block text-slate-600">@movement.Designation</span>
+                                </td>
+                                <td class="px-4 py-3">
+                                    <span class="rounded-full px-2 py-0.5 font-bold text-[11px] @ConsumablesView.MovementBadgeClass(movement.MovementType)">
+                                        @ConsumablesView.MovementLabel(movement.MovementType, L.Language)
+                                    </span>
+                                </td>
+                                <td class="px-4 py-3">
+                                    @if (movement.LocationName == "موزع" || movement.MovementType == "DISTRIBUTION")
+                                    {
+                                        <span class="rounded-full px-2.5 py-0.5 font-bold text-[11px] bg-blue-100 text-blue-800 border border-blue-200">موزع</span>
+                                    }
+                                    else if (movement.LocationName == "المخزن الرئيسي")
+                                    {
+                                        <span class="rounded-full px-2.5 py-0.5 font-bold text-[11px] bg-emerald-100 text-emerald-800 border border-emerald-200">المخزن الرئيسي</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="rounded-full px-2.5 py-0.5 font-bold text-[11px] bg-purple-100 text-purple-800 border border-purple-200">المخزن 2</span>
+                                    }
+                                </td>
+                                <td class="px-4 py-3 font-black text-slate-900">
+                                    @PeopleAndUnits.QuantityWithUnit(movement.Quantity, movement.UnitOfMeasure, L.Language)
+                                </td>
+                                <td class="px-4 py-3 font-mono text-slate-700">
+                                    @(DocumentDisplay.FormatNumber(ConsumablesView.First(movement.DocumentNumber, movement.ReferenceNumber)) is { Length: > 0 } reference ? reference : "—")
+                                </td>
+                                <td class="px-4 py-3">
+                                    <span class="font-semibold text-slate-800">@ConsumablesView.Beneficiary(movement, L.Language)</span>
+                                    <span class="block text-slate-400 text-[10px]">
+                                        @(L.IsAr
+                                            ? ConsumablesView.First(movement.JobPostLabelAr, movement.PositionLabelAr) ?? ""
+                                            : ConsumablesView.First(movement.JobPostLabelFr, movement.PositionLabelFr) ?? "")
+                                    </span>
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    @* Modal: Create / Edit Article *@
+    @if (showArticle)
+    {
+        <ConsumablesModal Title="@(string.IsNullOrEmpty(articleForm.Id) ? T("createTitle") : T("editArticleTitle"))" OnClose="() => showArticle = false">
+            <form @onsubmit="SubmitArticle" class="space-y-4">
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <label class="block">
+                        <span class="block text-xs font-bold text-slate-700 mb-1">@T("code") — @T("automaticCode")</span>
+                        <input readonly value="@articleForm.Code" placeholder="@T("automaticCode")"
+                               class="input cursor-not-allowed bg-slate-100 font-mono uppercase text-slate-600" />
+                    </label>
+                    <label class="block">
+                        <span class="block text-xs font-bold text-slate-700 mb-1">@T("designation")</span>
+                        <input required @bind="articleForm.Designation" class="input" placeholder="EX: Cartouche Toner HP LaserJet 05A (CE505A)" />
+                    </label>
+
+                    <label class="block">
+                        <span class="block text-xs font-bold text-slate-700 mb-1">@T("category")</span>
+                        <div class="flex gap-2">
+                            <select value="@(articleForm.CategoryId ?? "")" @onchange="OnArticleCategoryChanged" class="input flex-1">
+                                <option value="">— @T("selectCategory") —</option>
+                                <CategoryOptions Categories="categoryRefs" IsConsumable="true" IncludeCode="true" />
+                            </select>
+                            <button type="button" @onclick="OpenNewCategory" title="@T("newCategory")"
+                                    class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold border border-slate-300 flex-shrink-0 transition-colors">
+                                + @T("newCategory")
+                            </button>
+                        </div>
+                    </label>
+
+                    <label class="block">
+                        <span class="block text-xs font-bold text-slate-700 mb-1">@T("unit")</span>
+                        <input @bind="articleForm.UnitOfMeasure" class="input" placeholder="Unité, Rouleau, Rame, Paquet..." />
+                    </label>
+
+                    <label class="block">
+                        <span class="block text-xs font-bold text-slate-700 mb-1">@T("warehouse")</span>
+                        <select @bind="articleForm.WarehouseId" class="input font-semibold">
+                            @if (warehouses.Count > 0)
+                            {
+                                foreach (var w in warehouses)
+                                {
+                                    <option value="@w.Id">@w.DisplayName(L.Language)</option>
+                                }
+                            }
+                            else
+                            {
+                                <option value="wh-main-01">@(L.IsAr ? "المخزن الرئيسي" : "Magasin Principal")</option>
+                                <option value="wh-cons-02">@(L.IsAr ? "المخزن 2" : "Magasin 2")</option>
+                            }
+                        </select>
+                    </label>
+
+                    <label class="block">
+                        <span class="block text-xs font-bold text-slate-700 mb-1">@T("minimum")</span>
+                        <input type="number" min="0" step="1" inputmode="numeric" value="@PeopleAndUnits.Number(articleForm.MinimumStock)"
+                               @onchange="e => articleForm.MinimumStock = Math.Max(0, Math.Floor(ParseNumber(e.Value) ?? 0))" class="input" />
+                    </label>
+                </div>
+
+                <MetadataFields Fields="ArticleMetadataFields" Value="articleForm.Metadata" />
+
+                <label class="block">
+                    <span class="block text-xs font-bold text-slate-700 mb-1">@T("notes")</span>
+                    <textarea @bind="articleForm.Notes" class="input min-h-20" placeholder="ملاحظات وتفاصيل تقنية أو طرازات الأجهزة المتوافقة..."></textarea>
+                </label>
+
+                @FormActions(() => showArticle = false)
+            </form>
+        </ConsumablesModal>
+    }
+
+    @* Modal: Category Management *@
+    @if (showCategoryModal)
+    {
+        <ConsumablesModal Title="@T("categoriesTitle")" OnClose="() => showCategoryModal = false">
+            <div class="space-y-4">
+                <div class="flex items-center justify-between pb-2 border-b border-slate-200">
+                    <p class="text-xs text-slate-500">
+                        @L.Tr("Catégories par défaut des consommables avec possibilité de modification, ajout et suppression",
+                              "أصناف المستهلكات الافتراضية مع إمكانية التعديل والإضافة والحذف وربطها بالمواد")
+                    </p>
+                    <button type="button" @onclick="OpenNewCategory"
+                            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition-colors">
+                        <Icon Name="Plus" Class="h-4 w-4" />
+                        <span>@T("newCategory")</span>
+                    </button>
+                </div>
+
+                <div class="overflow-x-auto rounded-xl border border-slate-200">
+                    <table class="w-full text-xs text-start">
+                        <thead class="bg-slate-50 text-slate-700 font-bold border-b border-slate-200">
+                            <tr>
+                                <th class="px-4 py-3 text-start">@T("categoryCode")</th>
+                                <th class="px-4 py-3 text-start">@T("categoryNameAr")</th>
+                                <th class="px-4 py-3 text-start">@T("categoryNameFr")</th>
+                                <th class="px-4 py-3 text-center">@T("articlesCount")</th>
+                                <th class="px-4 py-3 text-start">@T("categoryDescription")</th>
+                                <th class="px-4 py-3 text-center">@T("actions")</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100">
+                            @foreach (var c in categories)
+                            {
+                                <tr @key="c.Id" class="hover:bg-slate-50/70">
+                                    <td class="px-4 py-3 font-mono font-bold text-emerald-800">@c.Code</td>
+                                    <td class="px-4 py-3 font-bold text-slate-800">@c.NameAr</td>
+                                    <td class="px-4 py-3 text-slate-600 font-medium">@(string.IsNullOrEmpty(c.NameFr) ? "—" : c.NameFr)</td>
+                                    <td class="px-4 py-3 text-center">
+                                        <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-cyan-100 text-cyan-800">@c.ArticlesCount</span>
+                                    </td>
+                                    <td class="px-4 py-3 text-slate-500 max-w-xs truncate" title="@(c.Description ?? "")">@(string.IsNullOrEmpty(c.Description) ? "—" : c.Description)</td>
+                                    <td class="px-4 py-3 text-center">
+                                        <div class="flex items-center justify-center gap-1.5">
+                                            <button type="button" @onclick="() => OpenCategoryC12(c)"
+                                                    title="@L.Tr("Créer un C12 pour cette catégorie", "إنشاء سند C12 لهذا الصنف")"
+                                                    class="inline-flex items-center gap-1 rounded-lg bg-teal-50 px-2.5 py-1.5 text-[11px] font-black text-teal-800 ring-1 ring-inset ring-teal-200 transition-colors hover:bg-teal-100">
+                                                <Icon Name="ArrowRightLeft" Class="h-3.5 w-3.5" />
+                                                C12
+                                            </button>
+                                            <button type="button" @onclick="() => OpenEditCategory(c)" title="@T("edit")"
+                                                    class="p-1.5 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 transition-colors">
+                                                <Icon Name="Edit" Class="h-3.5 w-3.5" />
+                                            </button>
+                                            <button type="button" @onclick="() => DeleteCategory(c)" disabled="@(c.ArticlesCount > 0)"
+                                                    title="@(c.ArticlesCount > 0 ? "لا يمكن حذف صنف مرتبط بمواد" : "حذف")"
+                                                    class="p-1.5 rounded-lg transition-colors @(c.ArticlesCount > 0 ? "bg-slate-100 text-slate-300 cursor-not-allowed" : "bg-rose-50 text-rose-700 hover:bg-rose-100")">
+                                                <Icon Name="Trash2" Class="h-3.5 w-3.5" />
+                                            </button>
+                                        </div>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="flex justify-end pt-2">
+                    <button type="button" @onclick="() => showCategoryModal = false"
+                            class="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 font-bold text-xs hover:bg-slate-200">
+                        @T("cancel")
+                    </button>
+                </div>
+            </div>
+        </ConsumablesModal>
+    }
+
+    @* Mini-Modal: Create / Edit Category Form *@
+    @if (showCategoryFormModal)
+    {
+        <ConsumablesModal Title="@(string.IsNullOrEmpty(categoryForm.Id) ? T("newCategory") : T("editCategory"))" OnClose="() => showCategoryFormModal = false">
+            <form @onsubmit="SubmitCategory" class="space-y-4">
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <label class="block">
+                        <span class="block text-xs font-bold text-slate-700 mb-1">@T("categoryCode")</span>
+                        <input required value="@categoryForm.Code" @oninput="e => categoryForm.Code = (e.Value?.ToString() ?? string.Empty).ToUpperInvariant()"
+                               class="input font-mono uppercase" placeholder="EX: TONER, CABLES, STORAGE..." />
+                    </label>
+                    <label class="block">
+                        <span class="block text-xs font-bold text-slate-700 mb-1">@T("categoryNameAr")</span>
+                        <input required @bind="categoryForm.NameAr" class="input" placeholder="أحبار وخراطيش، كوابل ومحولات..." />
+                    </label>
+                    <label class="block">
+                        <span class="block text-xs font-bold text-slate-700 mb-1">@T("categoryNameFr")</span>
+                        <input @bind="categoryForm.NameFr" class="input" placeholder="Toners & Cartouches, Câbles..." />
+                    </label>
+                </div>
+
+                <label class="block">
+                    <span class="block text-xs font-bold text-slate-700 mb-1">@T("categoryDescription")</span>
+                    <textarea @bind="categoryForm.Description" class="input min-h-20" placeholder="وصف تفصيلي للأصناف والقطع المندرجة تحته..."></textarea>
+                </label>
+
+                @FormActions(() => showCategoryFormModal = false)
+            </form>
+        </ConsumablesModal>
+    }
+
+    @* Modal: affecter une réception existante à un bon de commande *@
+    @if (showAllocation)
+    {
+        var selectedReceipt = unassignedReceipts.FirstOrDefault(r => r.Id == allocationForm.ReceiptId);
+        <ConsumablesModal Title="@T("assignReceiptTitle")" OnClose="() => showAllocation = false">
+            <form @onsubmit="SubmitAllocation" class="space-y-4">
+                <p class="text-xs text-slate-600">
+                    @L.Tr("Répartissez la réception entre les bons réels. Cette affectation ne modifie pas le stock.",
+                          "قسّم كمية الوصل حسب سندات الطلب الفعلية. الربط هنا لا يضيف كمية جديدة إلى المخزون.")
+                </p>
+                <label class="block">
+                    <span class="block text-xs font-bold text-slate-700 mb-1">@T("selectArticle")</span>
+                    <select required value="@allocationForm.ReceiptId" @onchange="OnAllocationReceiptChanged" class="input">
+                        <option value="">—</option>
+                        @foreach (var receipt in unassignedReceipts)
+                        {
+                            <option value="@receipt.Id">@receipt.Code — @receipt.Designation (@T("unassignedQuantity"): @PeopleAndUnits.Number(receipt.Quantity))</option>
+                        }
+                    </select>
+                </label>
+                @if (selectedReceipt is not null)
+                {
+                    <p class="rounded-lg bg-violet-50 px-3 py-2 text-xs text-violet-900">
+                        @T("unassignedQuantity"): <strong>@PeopleAndUnits.Number(selectedReceipt.Quantity)</strong> · @(string.IsNullOrEmpty(selectedReceipt.Notes) ? "—" : selectedReceipt.Notes)
+                    </p>
+                }
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <label class="block">
+                        <span class="block text-xs font-bold text-slate-700 mb-1">@T("purchaseOrder")</span>
+                        <input required @bind="allocationForm.PurchaseOrderNumber" class="input" />
+                    </label>
+                    <label class="block">
+                        <span class="block text-xs font-bold text-slate-700 mb-1">@T("quantity")</span>
+                        <input required type="number" min="1" step="1" max="@PeopleAndUnits.Number(selectedReceipt?.Quantity ?? 1)"
+                               @bind="allocationForm.Quantity" class="input" />
+                    </label>
+                    <label class="block">
+                        <span class="block text-xs font-bold text-slate-700 mb-1">@T("receiptDate")</span>
+                        <input type="date" value="@allocationForm.ReceiptDate" @onchange="e => allocationForm.ReceiptDate = e.Value?.ToString() ?? string.Empty" class="input" />
+                    </label>
+                    <label class="block">
+                        <span class="block text-xs font-bold text-slate-700 mb-1">@T("supplier")</span>
+                        <input @bind="allocationForm.SupplierName" class="input" />
+                    </label>
+                    <label class="block">
+                        <span class="block text-xs font-bold text-slate-700 mb-1">@T("invoice")</span>
+                        <input @bind="allocationForm.InvoiceNumber" class="input" />
+                    </label>
+                    <label class="block">
+                        <span class="block text-xs font-bold text-slate-700 mb-1">@T("unitPrice")</span>
+                        <input type="number" min="0" step="0.01" @bind="allocationForm.UnitPrice" class="input" />
+                    </label>
+                    <label class="block">
+                        <span class="block text-xs font-bold text-slate-700 mb-1">@T("vat")</span>
+                        <input type="number" min="0" max="100" step="0.01" @bind="allocationForm.VatRate" class="input" />
+                    </label>
+                    <label class="block">
+                        <span class="block text-xs font-bold text-slate-700 mb-1">@T("discount")</span>
+                        <input type="number" min="0" max="100" step="0.01" @bind="allocationForm.DiscountRate" class="input" />
+                    </label>
+                </div>
+                @FormActions(() => showAllocation = false)
+            </form>
+        </ConsumablesModal>
+    }
+
+    @* Modal: Receive Stock *@
+    @if (showReceipt)
+    {
+        <ConsumablesModal Title="@T("receiveTitle")" OnClose="() => showReceipt = false">
+            <form @onsubmit="SubmitReceipt" class="space-y-3">
+                <label class="block">
+                    <span class="block text-xs font-bold text-slate-700 mb-1">@T("selectArticle")</span>
+                    <select required @bind="receiptForm.ConsumableId" class="input">
+                        <option value="">—</option>
+                        @foreach (var item in items)
+                        {
+                            <option value="@item.Id">@item.Code - @item.Designation (@(string.IsNullOrEmpty(item.LocationName) ? "المخزن 2" : item.LocationName) · رصيد: @PeopleAndUnits.Number(item.StockQuantity))</option>
+                        }
+                    </select>
+                </label>
+
+                <div class="grid grid-cols-2 gap-3">
+                    <label class="block">
+                        <span class="block text-xs font-bold text-slate-700 mb-1">@T("purchaseOrder")</span>
+                        <input required @bind="receiptForm.PurchaseOrderNumber" class="input" />
+                    </label>
+                    <label class="block">
+                        <span class="block text-xs font-bold text-slate-700 mb-1">@T("receiptDate")</span>
+                        <input required type="date" value="@receiptForm.ReceiptDate" @onchange="e => receiptForm.ReceiptDate = e.Value?.ToString() ?? string.Empty" class="input" />
+                    </label>
+                    <label class="block">
+                        <span class="block text-xs font-bold text-slate-700 mb-1">@T("supplier")</span>
+                        <input @bind="receiptForm.SupplierName" class="input" />
+                    </label>
+                    <label class="block">
+                        <span class="block text-xs font-bold text-slate-700 mb-1">@T("invoice")</span>
+                        <input @bind="receiptForm.InvoiceNumber" class="input" />
+                    </label>
+                    <label class="block">
+                        <span class="block text-xs font-bold text-slate-700 mb-1">@T("quantity")</span>
+                        <input required type="number" min="1" step="1" inputmode="numeric" value="@PeopleAndUnits.Number(receiptForm.Quantity)"
+                               @oninput="e => receiptForm.Quantity = Math.Max(1, Math.Floor(ParseNumber(e.Value) is { } q && q != 0 ? q : 1))" class="input" />
+                    </label>
+                    <label class="block">
+                        <span class="block text-xs font-bold text-slate-700 mb-1">@T("unitPrice")</span>
+                        <input type="number" min="0" step="0.01" @bind="receiptForm.UnitPrice" @bind:event="oninput" class="input" />
+                    </label>
+                    <label class="block">
+                        <span class="block text-xs font-bold text-slate-700 mb-1">@T("vat")</span>
+                        <input type="number" min="0" max="100" step="0.01" @bind="receiptForm.VatRate" @bind:event="oninput" class="input" />
+                    </label>
+                    <label class="block">
+                        <span class="block text-xs font-bold text-slate-700 mb-1">@T("discount")</span>
+                        <input type="number" min="0" max="100" step="0.01" @bind="receiptForm.DiscountRate" @bind:event="oninput" class="input" />
+                    </label>
+                </div>
+
+                <div class="grid grid-cols-2 gap-3 rounded-xl bg-cyan-50 border border-cyan-200 p-3">
+                    <div>
+                        <span class="block text-[10px] text-cyan-700">@T("totalHt")</span>
+                        <strong>@ReceiptTotalHt.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)</strong>
+                    </div>
+                    <div>
+                        <span class="block text-[10px] text-cyan-700">@T("totalTtc")</span>
+                        <strong>@ReceiptTotalTtc.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)</strong>
+                    </div>
+                </div>
+
+                <label class="block">
+                    <span class="block text-xs font-bold text-slate-700 mb-1">@T("notes")</span>
+                    <textarea @bind="receiptForm.Notes" class="input min-h-16"></textarea>
+                </label>
+
+                @FormActions(() => showReceipt = false)
+            </form>
+        </ConsumablesModal>
+    }
+
+    @if (showImportModal)
+    {
+        <ConsumablesImportModal Categories="categories" Warehouses="warehouses"
+                                OnImportSuccess="OnImportSuccess" OnClose="() => showImportModal = false" />
+    }
+</div>
+
+@code {
+    private RenderFragment FormActions(Action cancel) => __builder =>
+    {
+        <div class="flex justify-end gap-2 pt-2 border-t border-slate-100">
+            <button type="button" @onclick="cancel"
+                    class="rounded-xl bg-slate-100 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-200 transition-colors">
+                @T("cancel")
+            </button>
+            <button type="submit" disabled="@submitting"
+                    class="rounded-xl bg-cyan-700 px-5 py-2 text-xs font-bold text-white hover:bg-cyan-800 transition-colors disabled:opacity-50">
+                @(submitting ? T("saving") : T("save"))
+            </button>
+        </div>
+    };
+}

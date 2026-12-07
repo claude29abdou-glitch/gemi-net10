@@ -1,0 +1,11 @@
+{
+  "version": "3.0",
+  "defaultProvider": "filesystem",
+  "libraries": [
+    {
+      "library": "src/GEMI.Web/Assets/fonts/",
+      "destination": "src/GEMI.Web/wwwroot/fonts/",
+      "files": [ "fonts.css" ]
+    }
+  ]
+}

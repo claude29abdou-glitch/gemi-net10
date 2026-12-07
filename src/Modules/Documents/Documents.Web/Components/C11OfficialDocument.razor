@@ -1,0 +1,343 @@
+@* Formulaire officiel « طلب فاتورة ج 11 » (نموذج : 102 - 711) imprimé en 3 exemplaires : les exemplaires 1 et 2 ont la même
+   mise en page ; l'exemplaire 3 ajoute les colonnes 14–18 et les cases de contrôle 20–24 (ex-components/C11OfficialDocument.jsx). *@
+@using GEMI.Modules.Documents.Core.Features.Registry
+@using GEMI.Modules.Organisation.Contracts.Dtos
+
+@if (Document is not null)
+{
+    var sets = DocumentView.Chunks(DocumentView.PrintableC11Lines(Document), RowsPerSet, () => new PrintLine());
+    <div id="official-document-print" class="c11-document">
+        @for (var setIndex = 0; setIndex < sets.Count; setIndex++)
+        {
+            for (var pageNumber = 1; pageNumber <= 3; pageNumber++)
+            {
+                @RenderPage(sets[setIndex], pageNumber, setIndex + 1, sets.Count)
+            }
+        }
+    </div>
+}
+
+@code {
+    private const int RowsPerSet = 12;
+    private const string Dots = "........................";
+
+    [Parameter] public DocumentRow? Document { get; set; }
+    [Parameter] public OrganizationProfileDto? Organization { get; set; }
+
+    private static string FormatDate(object? value) => DocumentView.Date(value);
+
+    /// <summary>toLocaleString('fr-DZ', { minimumFractionDigits: 2 }).</summary>
+    private static string FormatTotal(decimal total)
+    {
+        try
+        {
+            return total.ToString("N2", System.Globalization.CultureInfo.GetCultureInfo("fr-DZ"));
+        }
+        catch (System.Globalization.CultureNotFoundException)
+        {
+            return total.ToString("N2", System.Globalization.CultureInfo.InvariantCulture);
+        }
+    }
+
+    private static string TextOrDots(string? value) => string.IsNullOrEmpty(value) ? Dots : value;
+
+    private static string ShortNumber(string? value) =>
+        System.Text.RegularExpressions.Regex.Replace((value ?? "").Trim(), @"^C\s*11(?![A-Z0-9])[\s\-–—/:]*", "",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    private static RenderFragment Struck(bool when, string text) => __builder =>
+    {
+        <span class="@(when ? "c11-unselected" : null)">@text</span>
+    };
+
+    private static RenderFragment Signature(object? date = null, string? rank = null, string? name = null, bool signed = false, bool withName = true) => __builder =>
+    {
+        <div class="c11-signature">
+            <div>التاريخ : <span dir="ltr">@FormatDate(date)</span></div>
+            <div>الرتبة : @(rank ?? "")</div>
+            @if (withName)
+            {
+                <div>الإسم : @(name ?? "")</div>
+            }
+            <div>الإمضاء : @(signed ? "مؤشر إلكترونياً" : "")</div>
+        </div>
+    };
+
+    private static RenderFragment Visa() => __builder =>
+    {
+        <div class="c11-signature c11-visa">
+            <div>التأشيرة :</div>
+            <div>التاريخ :</div>
+        </div>
+    };
+
+    private RenderFragment PageHeader() => __builder =>
+    {
+        var doc = Document!;
+        var snapshot = doc.Snapshot;
+        var organization = snapshot.Node("organization");
+        var supplier = DocumentView.ToArabicUnitName(DocumentView.First(
+            snapshot["c11_supplier_name_ar"], snapshot["c11_supplier_name"], snapshot.Node("source_unit")["name_ar"], doc.SourceUnitNameAr,
+            snapshot.Node("source_unit")["name"], doc.SourceUnitName));
+        var recipient = DocumentView.ToArabicUnitName(DocumentView.First(
+            snapshot["c11_recipient_name_ar"], snapshot["c11_recipient_name"], snapshot.Node("target_unit")["name_ar"], doc.TargetUnitNameAr,
+            snapshot.Node("target_unit")["name"], doc.TargetUnitName, organization["institution_name_ar"], Organization?.InstitutionNameAr,
+            organization["institution_name"], Organization?.InstitutionName));
+        var operation = snapshot["c11_operation"] ?? "receipt";
+        var voucher = string.Join(" بتاريخ ", new[]
+        {
+            DocumentView.First(snapshot["c11_exit_voucher_number"], doc.ExitVoucherNumber),
+            FormatDate(DocumentView.First(snapshot["c11_exit_voucher_date"], doc.ExitVoucherDate)),
+        }.Where(v => !string.IsNullOrEmpty(v)));
+        var isPaid = snapshot.Flag("c11_is_paid");
+
+        <div class="c11-model-line"><span>نموذج : 102 - 711</span></div>
+        <table class="c11-header-table">
+            <colgroup>
+                <col style="width: 20%" />
+                <col style="width: 20%" />
+                <col style="width: 34%" />
+                <col style="width: 26%" />
+            </colgroup>
+            <tbody>
+                <tr>
+                    <td class="c11-party-cell">
+                        <span class="c11-num">1</span>
+                        <b>تعيين المؤسسة الممونة</b>
+                        <div>@supplier</div>
+                    </td>
+                    <td class="c11-party-cell">
+                        <span class="c11-num">2</span>
+                        <b>تعيين المؤسسة المستلمة</b>
+                        <div>@recipient</div>
+                    </td>
+                    <td class="c11-title-cell">
+                        <span class="c11-num">3</span>
+                        <strong>طلب فاتورة ج 11</strong>
+                        <div>@Struck(operation != "receipt", "تحصيل - إستلام")</div>
+                        <div>@Struck(operation is not ("delivery" or "reform"), "تسليم - إرسال") <small>(1)</small></div>
+                        <div>@Struck(isPaid, "تحويل مجاني") - @Struck(!isPaid, "مكلف")</div>
+                        <b>للعتاد غير المستهلك</b>
+                    </td>
+                    <td class="c11-side-meta">
+                        <div class="c11-count"><span class="c11-num">4</span>العدد : <b dir="ltr">@TextOrDots(ShortNumber(doc.Number))</b></div>
+                        <div class="c11-small-box">
+                            <span class="c11-num">5</span>
+                            <div>وثيقة تبريرية &quot;خروج&quot; : <b dir="ltr">@voucher</b></div>
+                            <div>الرقم في س.ي. : <span dir="ltr">@TextOrDots(snapshot["c11_registry_number"])</span></div>
+                        </div>
+                        <div class="c11-small-box c11-two-cols">
+                            <span><span class="c11-num">6</span>من المرسل<br /><b dir="ltr">@(snapshot["c11_sender_registry"] ?? "")</b></span>
+                            <span>6 مكرر من المتجهة إليه<br /><b dir="ltr">@(snapshot["c11_recipient_registry"] ?? "")</b></span>
+                        </div>
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+    };
+
+    private static RenderFragment LinesTable(List<PrintLine> lines, bool extended) => __builder =>
+    {
+        var padded = lines.ToList();
+        while (padded.Count < RowsPerSet) padded.Add(new PrintLine());
+        var total = lines.Sum(l => l.InvoicedValue);
+        <table class="@($"c11-lines-table {(extended ? "c11-lines-extended" : "")}")">
+            <colgroup>
+                <col style="width: 4%" />
+                <col style="@($"width: {(extended ? "8%" : "9%")}")" />
+                <col style="@($"width: {(extended ? "11%" : "13%")}")" />
+                <col style="@($"width: {(extended ? "26%" : "30%")}")" />
+                <col style="width: 7%" />
+                <col style="width: 7%" />
+                <col style="width: 7%" />
+                <col style="@($"width: {(extended ? "7%" : "10%")}")" />
+                @if (extended)
+                {
+                    <col style="width: 5%" />
+                    <col style="width: 4%" />
+                    <col style="width: 6%" />
+                    <col style="width: 4%" />
+                    <col style="width: 4%" />
+                }
+                else
+                {
+                    <col style="width: 13%" />
+                }
+            </colgroup>
+            <thead>
+                <tr>
+                    <th rowspan="2"><span class="c11-num">7</span>رقم<br />العمود</th>
+                    <th colspan="2"><span class="c11-num">8</span>رقم</th>
+                    <th rowspan="2"><span class="c11-num">9</span>تعيين المادة</th>
+                    <th colspan="3">الكميات</th>
+                    <th rowspan="2"><span class="c11-num">13</span>السعر<br />الأحادي</th>
+                    @if (extended)
+                    {
+                        <th rowspan="2"><span class="c11-num">14</span>الوضعية</th>
+                        <th rowspan="2"><span class="c11-num">15</span>العمود</th>
+                        <th rowspan="2"><span class="c11-num">16</span>الموضع</th>
+                        <th rowspan="2"><span class="c11-num">17</span>العمود</th>
+                        <th rowspan="2"><span class="c11-num">18</span></th>
+                    }
+                    else
+                    {
+                        <th rowspan="2"><span class="c11-num">14</span>الحساب</th>
+                    }
+                </tr>
+                <tr>
+                    <th>رمز</th>
+                    <th>المدونة</th>
+                    <th><span class="c11-num">10</span>المطلوبة</th>
+                    <th><span class="c11-num">11</span>المسموحة</th>
+                    <th><span class="c11-num">12</span>المفوترة</th>
+                </tr>
+            </thead>
+            <tbody>
+                @for (var index = 0; index < padded.Count; index++)
+                {
+                    var line = padded[index];
+                    var hasLine = line.HasLine;
+                    string Show(string? value) => hasLine && !string.IsNullOrEmpty(value) ? value : "";
+                    <tr @key="@(string.IsNullOrEmpty(line.Key) ? $"blank-{index}" : line.Key)">
+                        <td>@(index + 1)</td>
+                        <td dir="ltr">@Show(line.ArticleCode)</td>
+                        <td dir="ltr">@Show(line.SerialNumber)</td>
+                        <td class="c11-designation">
+                            @Show(DocumentView.StripInventoryRefs(line.Designation))
+                            @if (hasLine && !string.IsNullOrEmpty(line.MaterialDetails))
+                            {
+                                <small dir="ltr">@DocumentView.StripInventoryRefs(line.MaterialDetails)</small>
+                            }
+                        </td>
+                        <td>@Show(line.QuantityRequested)</td>
+                        <td>@Show(line.QuantityDelivered)</td>
+                        <td>@Show(line.QuantityInvoiced)</td>
+                        <td dir="ltr">@Show(DocumentView.Num(line.UnitPrice))</td>
+                        @if (extended)
+                        {
+                            <td></td>
+                            <td></td>
+                            <td>@Show(line.StoragePosition)</td>
+                            <td></td>
+                            <td></td>
+                        }
+                        else
+                        {
+                            <td dir="ltr">@Show(line.AccountCode)</td>
+                        }
+                    </tr>
+                }
+                @if (!extended)
+                {
+                    <tr class="c11-total-row">
+                        <td colspan="7" class="c11-total-blank"></td>
+                        <td><b>المجموع</b></td>
+                        <td dir="ltr">@(total > 0 ? FormatTotal(total) : "")</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    };
+
+    private RenderFragment MovementReference() => __builder =>
+    {
+        var doc = Document!;
+        var snapshot = doc.Snapshot;
+        var orderNumber = DocumentView.First(snapshot["c11_movement_order_number"], doc.MovementOrderNumber);
+        var orderDate = DocumentView.First(snapshot["c11_movement_order_date"], doc.MovementOrderDate);
+        var planYear = DocumentView.First(snapshot["c11_plan_year"], doc.EquipmentPlanYear);
+        var otherReasons = string.Join(" — ", new[]
+        {
+            planYear is not null ? $"مخطط التجهيز {planYear}{(snapshot.Flag("c11_is_out_of_plan") ? " (خارج المخطط)" : "")}" : "",
+            orderNumber is null ? DocumentView.First(snapshot["c11_transfer_reference"], doc.Notes) ?? "" : "",
+        }.Where(v => v.Length > 0));
+        <div class="c11-transfer-reference">
+            <strong>مرجع أو سبب التحرك</strong>
+            <div>العتاد المنقول أو المرجوع في التنفيذ</div>
+            <div>لأمر التحول رقم : <b dir="ltr">@TextOrDots(orderNumber)</b> <small>(1)</small></div>
+            <div>في : <span dir="ltr">@TextOrDots(FormatDate(orderDate))</span></div>
+            <div>@Struck(orderNumber is not null, "- طلب : شهري - ثلاثي - إستثنائي") <small>(1)</small></div>
+            <div>أسباب أخرى : @otherReasons</div>
+            <div>التاريخ : <span dir="ltr">@FormatDate(doc.IssuedAt)</span></div>
+            <div>الرتبة والإسم :</div>
+            <div>الإمضاء :</div>
+        </div>
+    };
+
+    private RenderFragment StandardFooter() => __builder =>
+    {
+        var doc = Document!;
+        <table class="c11-footer-table">
+            <colgroup>
+                <col style="width: 34%" />
+                <col style="width: 20%" />
+                <col style="width: 23%" />
+                <col style="width: 23%" />
+            </colgroup>
+            <tbody>
+                <tr>
+                    <td><span class="c11-num">19</span>@MovementReference()</td>
+                    <td>
+                        <span class="c11-num">20</span>
+                        <p>إستلمت كميات العتاد المشار إليها في العمود 12</p>
+                        @Signature(doc.ReceivingValidatedAt, signed: !string.IsNullOrEmpty(doc.ReceivingAccountantId))
+                    </td>
+                    <td>
+                        <span class="c11-num">21</span>
+                        <p>محاسب الهيئة المسلمة يشهد أنه سجل أثناء الخروج، تحت رقم السجل المذكور في الخانة 6، العتاد المدون في هذه الفاتورة</p>
+                        @Signature(doc.RemittingValidatedAt, signed: !string.IsNullOrEmpty(doc.RemittingAccountantId))
+                    </td>
+                    <td>
+                        <span class="c11-num">22</span>
+                        <p><b>الكميات المبينة في</b><br />محاسب الهيئة المستلمة يشهد أنه تكفل بالعتاد المدون في هذه الفاتورة، تحت رقم السجل المذكور في الخانة 6.</p>
+                        @Signature()
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+    };
+
+    private RenderFragment ControlFooter() => __builder =>
+    {
+        <table class="c11-footer-table c11-control-footer">
+            <colgroup>
+                <col style="width: 30%" />
+                <col style="width: 14%" />
+                <col style="width: 10%" />
+                <col style="width: 12%" />
+                <col style="width: 12%" />
+                <col style="width: 22%" />
+            </colgroup>
+            <tbody>
+                <tr>
+                    <td><span class="c11-num">19</span>@MovementReference()</td>
+                    <td><span class="c11-num">20</span><strong>رخصة الإسناد</strong>@Signature()</td>
+                    <td><span class="c11-num">21</span><strong>م.م.ت</strong>@Visa()</td>
+                    <td><span class="c11-num">22</span><strong>ملف</strong>@Visa()</td>
+                    <td><span class="c11-num">23</span><strong>المخزن</strong>@Visa()</td>
+                    <td><span class="c11-num">24</span><strong>رخصة الحركة</strong>@Signature()</td>
+                </tr>
+            </tbody>
+        </table>
+    };
+
+    private RenderFragment RenderPage(List<PrintLine> lines, int pageNumber, int setNumber, int setCount) => __builder =>
+    {
+        <section class="@($"c11-sheet c11-page-{pageNumber}")" dir="rtl" aria-label="@($"نموذج C11 النسخة {pageNumber} رقم {Document!.Number}")">
+            @PageHeader()
+            @LinesTable(lines, pageNumber == 3)
+            @if (pageNumber == 3)
+            {
+                @ControlFooter()
+            }
+            else
+            {
+                @StandardFooter()
+            }
+            <div class="c11-page-corner" aria-hidden="true"><span>@pageNumber</span></div>
+            <div class="c11-printer-note">
+                (1) أشطب البيان غير المفيد@(setCount > 1 ? $" — المجموعة {setNumber} من {setCount}" : "")
+            </div>
+        </section>
+    };
+}

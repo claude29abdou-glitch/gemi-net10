@@ -1,0 +1,131 @@
+@* Étiquettes d'inventaire avec code QR (ex-components/BatchLabelsModal.jsx). *@
+@using GEMI.Modules.Equipements.Core.Features.Registry
+@using GEMI.Modules.Organisation.Contracts.Dtos
+@using Microsoft.JSInterop
+@inject IJSRuntime JS
+
+@if (Items.Count > 0)
+{
+    <div class="asset-label-modal fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/75 p-2 backdrop-blur-sm sm:p-4" dir="@(isAr ? "rtl" : "ltr")">
+        <style media="print">@($"@page {{ size: {(selectedLayout == "thermal" ? "50mm 30mm" : "A4 portrait")}; margin: {(selectedLayout == "thermal" ? "0" : "6mm")}; }}")</style>
+        <div class="my-auto w-full max-w-6xl overflow-hidden rounded-2xl border border-slate-700 bg-white shadow-2xl">
+            <div class="no-print flex flex-wrap items-center justify-between gap-3 bg-slate-950 px-5 py-4 text-white">
+                <div class="flex items-center gap-3">
+                    <span class="grid h-10 w-10 place-items-center rounded-xl bg-teal-500 text-slate-950"><Icon Name="Tag" Class="h-5 w-5" /></span>
+                    <div>
+                        <h3 class="text-base font-black text-white">@(isAr ? "بطاقات تعريف العتاد مع QR حقيقي" : "Étiquettes d’inventaire avec code QR")</h3>
+                        <p class="mt-0.5 text-sm font-semibold text-slate-300">
+                            @(isAr ? $"{Items.Count} بطاقة · الاسم ورقم الجرد والمعلومات الأساسية" : $"{Items.Count} étiquette(s) · N° Inventaire, désignation et détails")
+                        </p>
+                    </div>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2">
+                    <div class="flex rounded-xl bg-slate-800 p-1 text-sm">
+                        @foreach (var (value, labelAr, labelFr, _) in Layouts)
+                        {
+                            var option = value;
+                            <button type="button" @onclick="() => selectedLayout = option"
+                                    class="rounded-lg px-3 py-1.5 font-black transition @(selectedLayout == option ? "bg-teal-500 text-slate-950" : "text-slate-200 hover:bg-slate-700")">
+                                @(isAr ? labelAr : labelFr)
+                            </button>
+                        }
+                    </div>
+                    <button type="button" @onclick="PrintAsync" class="inline-flex items-center gap-2 rounded-xl bg-teal-600 px-4 py-2 text-sm font-black text-white hover:bg-teal-500">
+                        <Icon Name="Printer" Class="h-4 w-4" />
+                        @(isAr ? "طباعة البطاقات" : "Imprimer les étiquettes")
+                    </button>
+                    <button type="button" @onclick="OnClose" class="rounded-xl p-2 text-slate-300 hover:bg-slate-800 hover:text-white" aria-label="@(isAr ? "إغلاق" : "Fermer")">
+                        <Icon Name="X" Class="h-5 w-5" />
+                    </button>
+                </div>
+            </div>
+
+            <div class="batch-labels-preview max-h-[78vh] overflow-y-auto bg-slate-200 p-5">
+                <div id="batch-labels-sheet" class="batch-labels-sheet batch-labels-sheet--@(selectedLayout)">
+                    @{ var perPage = Layouts.First(l => l.Value == selectedLayout).PerPage; var pageIndex = 0; }
+                    @foreach (var pageItems in Items.Chunk(perPage))
+                    {
+                        pageIndex++;
+                        <section class="asset-label-page asset-label-page--@(selectedLayout)" aria-label="@(isAr ? $"صفحة بطاقات {pageIndex}" : $"Page d'étiquettes {pageIndex}")">
+                            @foreach (var equipment in pageItems)
+                            {
+                                var brandModel = string.Join(" ", new[] { equipment.Brand, equipment.Model }.Where(v => !string.IsNullOrEmpty(v)));
+                                <article @key="equipment.Id" class="asset-label-card">
+                                    <div class="asset-label-heading">
+                                        <strong>@InstitutionName</strong>
+                                        <span>@(isAr ? "بطاقة جرد C1" : "Fiche d’inventaire C1")</span>
+                                    </div>
+                                    <div class="asset-label-body">
+                                        <div class="asset-label-content">
+                                            <div class="asset-label-inventory" dir="ltr">@equipment.InventoryNumber</div>
+                                            <div class="asset-label-name" title="@equipment.Designation">@(string.IsNullOrEmpty(equipment.Designation) ? (isAr ? "عتاد دون تسمية" : "Sans désignation") : equipment.Designation)</div>
+                                            <dl class="asset-label-details">
+                                                <div><dt>@(isAr ? "الصنف" : "Catégorie")</dt><dd>@CategoryName(equipment)</dd></div>
+                                                <div><dt>@(isAr ? "العلامة / الطراز" : "Marque / Modèle")</dt><dd>@(brandModel.Length > 0 ? brandModel : "—")</dd></div>
+                                                <div><dt>S/N</dt><dd dir="ltr">@(string.IsNullOrEmpty(equipment.SerialNumber) ? "—" : equipment.SerialNumber)</dd></div>
+                                                <div class="asset-label-unit"><dt>@(isAr ? "الوحدة" : "Unité")</dt><dd>@(string.IsNullOrEmpty(equipment.CustodianUnitName) ? "—" : equipment.CustodianUnitName)</dd></div>
+                                            </dl>
+                                        </div>
+                                        <div class="asset-label-qr">
+                                            @if (qrImages.TryGetValue(equipment.Id, out var src))
+                                            {
+                                                <img src="@src" alt="@($"QR {equipment.InventoryNumber}")" />
+                                            }
+                                            else
+                                            {
+                                                <span><Icon Name="QrCode" Class="h-full w-full" /></span>
+                                            }
+                                            <small>@(isAr ? "امسح للتعريف" : "Scanner pour vérifier")</small>
+                                        </div>
+                                    </div>
+                                </article>
+                            }
+                        </section>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private static readonly (string Value, string LabelAr, string LabelFr, int PerPage)[] Layouts =
+    [
+        ("grid-3x8", "A4 قياسي (3×8)", "A4 Standard (3×8)", 24),
+        ("grid-2x5", "A4 عريض (2×5)", "A4 Large (2×5)", 10),
+        ("thermal", "حراري (50×30)", "Thermique (50×30)", 1),
+    ];
+
+    [Parameter] public IReadOnlyList<EquipmentListItem> Items { get; set; } = [];
+    [Parameter] public OrganizationProfileDto? Organization { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private string selectedLayout = "grid-3x8";
+    private Dictionary<string, string> qrImages = [];
+    private bool isAr => L.IsAr;
+
+    private string InstitutionName => isAr
+        ? First(Organization?.InstitutionNameAr, Organization?.InstitutionName, "المدرسة العليا الحربية")
+        : First(Organization?.InstitutionNameFr, Organization?.InstitutionName, "École Supérieure de Guerre");
+
+    protected override void OnParametersSet()
+    {
+        try
+        {
+            qrImages = Items.ToDictionary(i => i.Id, i => QrCodeImage.DataUri(QrCodeImage.Payload(i)));
+        }
+        catch (Exception)
+        {
+            qrImages = [];
+        }
+    }
+
+    private string CategoryName(EquipmentListItem e) => isAr
+        ? First(e.CategoryNameAr, e.CategoryName, "—")
+        : First(e.CategoryNameFr, e.CategoryName, "—");
+
+    private static string First(params string?[] values) => values.First(v => !string.IsNullOrEmpty(v))!;
+
+    private async Task PrintAsync() => await JS.InvokeVoidAsync("gemi.print");
+}

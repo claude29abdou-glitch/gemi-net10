@@ -1,0 +1,174 @@
+@* Prise en charge — bon de dépôt (fonction DepositModal de app/maintenance/page.jsx). *@
+@implements IDisposable
+@using GEMI.Modules.Maintenance.Core.Features.Cases
+@inject IDispatcher Dispatcher
+
+<MaintenanceModal Title="@L.Tr("Prise en charge — bon de dépôt", "التكفل بالعتاد — وصل الإيداع")" OnClose="OnClose"
+                  Subtitle="@L.Tr("L’équipement passe « En panne : maintenance interne » ; son affectation (C12) ne change pas.", "يصبح العتاد «معطل: صيانة داخلية»؛ ولا تتغير عهدته (C12).")">
+    <ChildContent>
+        @if (selected is null)
+        {
+            <div>
+                <label class="block">
+                    <span class="@MaintenanceModal.LabelClass">@L.Tr("Équipement (N° inventaire, N° série, désignation, marque, modèle ou détenteur)", "العتاد (رقم الجرد، الرقم التسلسلي، التسمية، العلامة، الطراز أو اسم الحائز)")</span>
+                    <div class="relative">
+                        <Icon Name="Search" Class="absolute start-3 top-2.5 h-4 w-4 text-slate-400" />
+                        <input autofocus value="@search" @oninput="OnSearchInput" class="@($"{MaintenanceModal.FieldClass} ps-9")" />
+                    </div>
+                </label>
+                <ul class="mt-2 max-h-72 divide-y overflow-y-auto rounded-xl border border-slate-200">
+                    @foreach (var item in candidates)
+                    {
+                        <li @key="item.Id">
+                            <button type="button" @onclick="() => Choose(item)" class="flex w-full items-center justify-between gap-3 px-3 py-2 text-start text-sm hover:bg-amber-50">
+                                <span><b>@item.Designation</b> <span class="font-mono text-xs text-slate-500" dir="ltr">@item.InventoryNumber@(string.IsNullOrEmpty(item.SerialNumber) ? "" : $" · {item.SerialNumber}")</span></span>
+                                <span class="text-xs text-slate-500">@(item.HasHolder ? item.HolderLabel : L.Tr("Sans détenteur (magasin)", "بدون حائز (المخزن)"))</span>
+                            </button>
+                        </li>
+                    }
+                    @if (candidates.Count == 0)
+                    {
+                        <li class="px-3 py-4 text-center text-sm text-slate-400">@L.Tr("Aucun équipement éligible", "لا يوجد عتاد مؤهل")</li>
+                    }
+                </ul>
+            </div>
+        }
+        else
+        {
+            <div class="flex items-center justify-between rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm">
+                <span><b>@selected.Designation</b> <span class="font-mono text-xs" dir="ltr">@selected.InventoryNumber@(string.IsNullOrEmpty(selected.SerialNumber) ? "" : $" · {selected.SerialNumber}")</span></span>
+                <button type="button" @onclick="() => selected = null" class="text-xs font-black text-amber-800 underline">@L.Tr("Changer", "تغيير")</button>
+            </div>
+        }
+        @if (selected is { HasHolder: false })
+        {
+            <p class="rounded-xl border border-blue-200 bg-blue-50 p-3 text-xs font-semibold text-blue-900">
+                @(!string.IsNullOrEmpty(selected.LastReturnNumber)
+                    ? L.Tr($"Aucun détenteur actuel : cet équipement est en magasin (réintégré par {selected.LastReturnNumber} le {DateFormat.Date(selected.LastReturnAt)}). Saisissez le dépositaire.",
+                           $"لا يوجد حائز حالياً: العتاد في المخزن (استُرجع بالسند {selected.LastReturnNumber} بتاريخ {DateFormat.Date(selected.LastReturnAt)}). أدخل اسم المودع.")
+                    : L.Tr("Aucun détenteur actuel : cet équipement est en magasin (jamais affecté par C12). Saisissez le dépositaire.",
+                           "لا يوجد حائز حالياً: العتاد في المخزن (لم يُسند بسند C12). أدخل اسم المودع."))
+            </p>
+        }
+        <div class="grid gap-4 sm:grid-cols-2">
+            <label class="block">
+                <span class="@MaintenanceModal.LabelClass">@L.Tr("Dépositaire", "المودع")</span>
+                <input @bind="form.DepositorName" @bind:event="oninput" class="@MaintenanceModal.FieldClass" />
+            </label>
+            <label class="block">
+                <span class="@MaintenanceModal.LabelClass">@L.Tr("Position", "المنصب / الموقع")</span>
+                <input @bind="form.HolderPosition" @bind:event="oninput" class="@MaintenanceModal.FieldClass" />
+            </label>
+            <label class="block">
+                <span class="@MaintenanceModal.LabelClass">@L.Tr("Unité interne comptable (maintenance)", "الوحدة المحاسبية الداخلية (الصيانة)")</span>
+                <select @bind="form.MaintenanceUnitId" class="@MaintenanceModal.FieldClass">
+                    <option value="">—</option>
+                    @foreach (var unit in Units)
+                    {
+                        <option value="@unit.Id">@unit.Code — @UnitName(unit)</option>
+                    }
+                </select>
+            </label>
+            <label class="block">
+                <span class="@MaintenanceModal.LabelClass">@L.Tr("Date de dépôt", "تاريخ الإيداع")</span>
+                <input type="date" value="@form.DepositedAt" @onchange="e => form.DepositedAt = e.Value?.ToString() ?? string.Empty" class="@MaintenanceModal.FieldClass" />
+            </label>
+            <label class="block sm:col-span-2">
+                <span class="@MaintenanceModal.LabelClass">@L.Tr("Résumé de la panne *", "ملخص العطل *")</span>
+                <textarea rows="3" @bind="form.FaultDescription" @bind:event="oninput" class="@MaintenanceModal.FieldClass"></textarea>
+            </label>
+            <label class="block sm:col-span-2">
+                <span class="@MaintenanceModal.LabelClass">@L.Tr("Câbles et accessoires", "الكوابل والملحقات")</span>
+                <textarea rows="2" @bind="form.Accessories" @bind:event="oninput" placeholder="@L.Tr("Chargeur, câble d’alimentation, sacoche…", "شاحن، كابل الطاقة، حقيبة…")"
+                          class="@MaintenanceModal.FieldClass"></textarea>
+            </label>
+        </div>
+    </ChildContent>
+    <Footer>
+        <button type="button" @onclick="OnClose" class="rounded-xl border border-slate-300 px-4 py-2 text-sm font-bold">@L.Tr("Annuler", "إلغاء")</button>
+        <button type="button" disabled="@(Saving || selected is null)" @onclick="Submit" class="rounded-xl bg-amber-600 px-5 py-2 text-sm font-black text-white disabled:opacity-50">
+            @(Saving ? L.Tr("Enregistrement...", "جاري الحفظ...") : L.Tr("Enregistrer et imprimer le bon de dépôt", "حفظ وطباعة وصل الإيداع"))
+        </button>
+    </Footer>
+</MaintenanceModal>
+
+@code {
+    [Parameter] public IReadOnlyList<MaintenanceUnitOption> Units { get; set; } = [];
+    [Parameter] public bool Saving { get; set; }
+    [Parameter] public string? InitialEquipmentId { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback<DepositForm> OnSubmit { get; set; }
+
+    private string search = "";
+    private IReadOnlyList<MaintenanceCandidate> candidates = [];
+    private MaintenanceCandidate? selected;
+    private readonly DepositForm form = new();
+    private CancellationTokenSource? delay;
+    private int requestId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        form.MaintenanceUnitId = MaintenanceUnits.PreferredInternal(Units)?.Id ?? "";
+        await LoadAsync();
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (form.MaintenanceUnitId.Length == 0 && Units.Count > 0)
+        {
+            form.MaintenanceUnitId = MaintenanceUnits.PreferredInternal(Units)?.Id ?? "";
+        }
+    }
+
+    private string UnitName(MaintenanceUnitOption unit) =>
+        L.IsAr ? (string.IsNullOrEmpty(unit.NameAr) ? unit.Name : unit.NameAr) : (string.IsNullOrEmpty(unit.NameFr) ? unit.Name : unit.NameFr);
+
+    private void OnSearchInput(ChangeEventArgs e)
+    {
+        search = e.Value?.ToString() ?? "";
+        delay?.Cancel();
+        var token = (delay = new CancellationTokenSource()).Token;
+        _ = Task.Delay(250, token).ContinueWith(t =>
+        {
+            if (!t.IsCanceled) _ = InvokeAsync(LoadAsync);
+        }, TaskScheduler.Default);
+    }
+
+    private async Task LoadAsync()
+    {
+        var current = ++requestId;
+        try
+        {
+            var term = search.Length > 0 ? search : InitialEquipmentId ?? "";
+            var list = await Dispatcher.QueryAsync(new GetMaintenanceCandidatesQuery(term));
+            if (current != requestId) return;
+            candidates = list;
+            if (!string.IsNullOrEmpty(InitialEquipmentId) && selected is null)
+            {
+                var match = list.FirstOrDefault(i => i.Id == InitialEquipmentId || i.InventoryNumber == InitialEquipmentId);
+                if (match is not null) Choose(match);
+            }
+            StateHasChanged();
+        }
+        catch (Exception)
+        {
+            // Liste vide en cas d'échec (comme le .catch(() => {}) d'origine).
+        }
+    }
+
+    private void Choose(MaintenanceCandidate item)
+    {
+        selected = item;
+        form.DepositorName = item.HolderLabel;
+        form.HolderPosition = item.HolderPosition;
+    }
+
+    private Task Submit()
+    {
+        if (selected is null) return Task.CompletedTask;
+        form.EquipmentId = selected.Id;
+        return OnSubmit.InvokeAsync(form);
+    }
+
+    public void Dispose() => delay?.Cancel();
+}

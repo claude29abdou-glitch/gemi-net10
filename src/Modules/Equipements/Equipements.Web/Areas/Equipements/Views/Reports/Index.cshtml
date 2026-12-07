@@ -1,0 +1,3 @@
+@using GEMI.Modules.Equipements.Web.Components.Reports
+@{ ViewData["Title"] = L.Tr("États de sortie", "الكشوف والحالات"); }
+<component type="typeof(ReportsPage)" render-mode="ServerPrerendered" param-Type="@((string?)ViewBag.Type)" />

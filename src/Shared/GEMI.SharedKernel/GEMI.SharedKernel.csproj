@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>GEMI.SharedKernel</RootNamespace>
+    <AssemblyName>GEMI.SharedKernel</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="ClosedXML" />
+    <PackageReference Include="Dapper" />
+    <PackageReference Include="Microsoft.Data.Sqlite.Core" />
+    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Resources\catalog.json" LogicalName="GEMI.catalog.json" />
+    <EmbeddedResource Include="Resources\import-templates.json" LogicalName="GEMI.import-templates.json" />
+  </ItemGroup>
+</Project>

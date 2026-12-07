@@ -1,0 +1,174 @@
+@* Importer des structures depuis le modèle Excel (Modal: Import Structures de settings/page.jsx). *@
+@using GEMI.Modules.Organisation.Core.Features.Settings
+@using Microsoft.JSInterop
+@inject IDispatcher Dispatcher
+@inject IJSRuntime JS
+
+<div class="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl w-[92vw] max-w-[1000px] max-h-[92vh] overflow-y-auto">
+        <div class="sticky top-0 bg-white z-10 px-6 py-4 border-b flex items-center justify-between">
+            <h2 class="font-black text-slate-900 flex items-center gap-2">
+                <Icon Name="Upload" Class="h-5 w-5 text-teal-700" />
+                <span>@L.Tr("Importer des structures (Excel)", "استيراد المصالح من ملف Excel")</span>
+            </h2>
+            <button type="button" @onclick="OnClose" class="p-2 rounded-lg hover:bg-slate-100"><Icon Name="X" Class="h-5 w-5" /></button>
+        </div>
+
+        <div class="p-6 space-y-4">
+            <div class="rounded-xl border border-teal-200 bg-teal-50 p-3 text-xs text-teal-900 leading-relaxed">
+                @L.Tr("Seule la première feuille est lue. Colonnes : Code_Structure*, Nom_Arabe*, Nom_Francais*, Code_Structure_Parente, Entite_Comptable_Oui_Non, Observations. Le parent peut être défini dans le fichier ou exister déjà dans l’application.",
+                      "يقرأ التطبيق الورقة الأولى فقط. الأعمدة: رمز_المصلحة*، التسمية_بالعربية*، التسمية_بالفرنسية*، رمز_المصلحة_الأعلى، جهة_محاسبية_نعم_لا، ملاحظات_ووصف. يمكن أن تكون المصلحة الأم معرفة في الملف أو موجودة مسبقاً في التطبيق.")
+                <button type="button" @onclick="DownloadTemplate" class="font-black underline">@L.Tr("Télécharger le modèle vierge", "تحميل النموذج الفارغ")</button>
+            </div>
+
+            <div class="grid sm:grid-cols-2 gap-4">
+                <label class="block">
+                    <span class="block text-xs font-bold text-slate-700 mb-1">@L.Tr("Fichier Excel (.xlsx)", "ملف Excel (.xlsx)")</span>
+                    <InputFile accept=".xlsx" OnChange="OnFileChanged" class="w-full text-xs border border-slate-300 rounded-xl p-2 bg-white" />
+                </label>
+                <fieldset>
+                    <legend class="block text-xs font-bold text-slate-700 mb-1">@L.Tr("Codes déjà existants", "الرموز الموجودة مسبقاً")</legend>
+                    @foreach (var (value, label) in Modes)
+                    {
+                        <label class="flex items-center gap-2 text-xs text-slate-700 py-0.5">
+                            <input type="radio" name="structures-import-mode" checked="@(mode == value)" @onchange="() => { mode = value; report = null; error = string.Empty; }" />
+                            <span>@label</span>
+                        </label>
+                    }
+                </fieldset>
+            </div>
+
+            @if (!string.IsNullOrEmpty(error))
+            {
+                <p class="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-bold text-rose-800">@error</p>
+            }
+
+            @if (report is not null)
+            {
+                <div class="space-y-3">
+                    <div class="flex flex-wrap gap-2 text-xs font-bold">
+                        <span class="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800">@L.Tr("Nouvelles", "جديدة"): @report.Summary.Create</span>
+                        <span class="px-2.5 py-1 rounded-full bg-amber-100 text-amber-800">@L.Tr("Mises à jour", "تحديث"): @report.Summary.Update</span>
+                        <span class="px-2.5 py-1 rounded-full bg-slate-100 text-slate-700">@L.Tr("Ignorées", "متجاهلة"): @report.Summary.Skip</span>
+                        <span class="px-2.5 py-1 rounded-full bg-rose-100 text-rose-800">@L.Tr("Erreurs", "أخطاء"): @report.Summary.Errors</span>
+                    </div>
+                    <div class="max-h-[45vh] overflow-auto border border-slate-200 rounded-xl">
+                        <table class="w-full text-xs">
+                            <thead class="bg-slate-50 sticky top-0">
+                                <tr>
+                                    <th class="p-2 text-start">#</th>
+                                    <th class="p-2 text-start">@L.Tr("Code", "الرمز")</th>
+                                    <th class="p-2 text-start">@L.Tr("Désignation", "التسمية")</th>
+                                    <th class="p-2 text-start">@L.Tr("Parent", "المصلحة الأم")</th>
+                                    <th class="p-2 text-start">@L.Tr("Action", "الإجراء")</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var r in report.Rows)
+                                {
+                                    <tr @key="@($"{r.Line}-{r.Code}")" class="@($"border-t {(r.Errors.Count > 0 ? "bg-rose-50" : "")}")">
+                                        <td class="p-2 text-slate-400">@r.Line</td>
+                                        <td class="p-2 font-mono font-bold">@r.Code</td>
+                                        <td class="p-2">@(L.IsAr ? (r.NameAr ?? r.NameFr) : (r.NameFr ?? r.NameAr))</td>
+                                        <td class="p-2 font-mono">@(r.ParentCode ?? "—")</td>
+                                        <td class="p-2">
+                                            @if (r.Errors.Count > 0)
+                                            {
+                                                <span class="text-rose-700 font-bold">@string.Join(" · ", r.Errors)</span>
+                                            }
+                                            else
+                                            {
+                                                <span class="@($"px-2 py-0.5 rounded-full font-bold {(r.Status == "create" ? "bg-emerald-100 text-emerald-800" : r.Status == "update" ? "bg-amber-100 text-amber-800" : "bg-slate-100 text-slate-600")}")">
+                                                    @(r.Status == "create" ? L.Tr("Créer", "إنشاء") : r.Status == "update" ? L.Tr("Mettre à jour", "تحديث") : L.Tr("Existe — ignorée", "موجودة — تُتجاهل"))
+                                                </span>
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            }
+
+            <div class="flex flex-col sm:flex-row justify-end gap-2 pt-2 border-t border-slate-100">
+                <button type="button" @onclick="OnClose" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold">@L.Tr("Annuler", "إلغاء")</button>
+                <button type="button" disabled="@(busy || file is null)" @onclick="() => RunAsync(true)"
+                        class="px-4 py-2 rounded-xl bg-white border border-teal-700 text-teal-800 hover:bg-teal-50 text-xs font-bold disabled:opacity-50">
+                    @(busy ? L.Tr("Analyse...", "جاري التحليل...") : L.Tr("Prévisualiser", "معاينة"))
+                </button>
+                <button type="button" disabled="@(busy || report is null || !report.Success || report.Summary.Create + report.Summary.Update == 0)" @onclick="() => RunAsync(false)"
+                        class="px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold disabled:opacity-50">
+                    @L.Tr("Confirmer l’importation", "تأكيد الاستيراد")
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter] public EventCallback OnClose { get; set; }
+    /// <summary>Appelé avec le message du serveur après une importation réussie.</summary>
+    [Parameter] public EventCallback<string> OnImported { get; set; }
+
+    private IBrowserFile? file;
+    private IReadOnlyList<StructureImportRow> rows = [];
+    private string mode = "skip";
+    private StructuresImportReport? report;
+    private bool busy;
+    private string error = "";
+
+    private IEnumerable<(string Value, string Label)> Modes =>
+    [
+        ("skip", L.Tr("Ignorer (créer seulement les nouvelles)", "تجاهلها (إنشاء الجديدة فقط)")),
+        ("update", L.Tr("Mettre à jour (désignation, parent, comptable)", "تحديثها (التسمية، المصلحة الأم، الصفة المحاسبية)")),
+    ];
+
+    private void OnFileChanged(InputFileChangeEventArgs e)
+    {
+        file = e.File;
+        rows = [];
+        report = null;
+        error = "";
+    }
+
+    private async Task DownloadTemplate() =>
+        await JS.InvokeVoidAsync("gemi.download", $"/settings/export/template?lang={L.Language}");
+
+    private async Task RunAsync(bool dryRun)
+    {
+        busy = true;
+        error = "";
+        if (dryRun) report = null;
+        try
+        {
+            if (rows.Count == 0)
+            {
+                if (file is null) throw new BusinessRuleException(L.Tr("Choisissez un fichier Excel", "اختر ملف Excel أولاً"));
+                using var buffer = new MemoryStream();
+                await using (var upload = file.OpenReadStream(20 * 1024 * 1024)) await upload.CopyToAsync(buffer);
+                buffer.Position = 0;
+                rows = StructuresImportReader.Read(buffer);
+                if (rows.Count == 0) throw new BusinessRuleException(L.Tr("Aucune structure trouvée dans la première feuille", "لا توجد مصالح في الورقة الأولى من الملف"));
+            }
+            report = await Dispatcher.SendAsync(new ImportStructuresCommand(rows, mode, dryRun));
+            error = report.Error ?? "";
+            if (!dryRun && report.Error is null)
+            {
+                await OnImported.InvokeAsync(report.Message ?? L.Tr("Structures importées", "تم استيراد المصالح"));
+            }
+        }
+        catch (BusinessRuleException ex)
+        {
+            error = ex.Message;
+        }
+        catch (Exception)
+        {
+            error = L.Tr("Importation impossible", "تعذر الاستيراد");
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

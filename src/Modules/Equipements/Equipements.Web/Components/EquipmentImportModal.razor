@@ -1,0 +1,314 @@
+@* Importation de matériel depuis Word ou Excel, avec ou sans O.M / C11 (ex-components/ExcelImportModal.jsx). *@
+@using GEMI.Modules.Equipements.Core.Features.Import
+@using GEMI.Modules.Equipements.Core.Features.Registry
+@using GEMI.SharedKernel.Catalog
+@using GEMI.SharedKernel.Import
+@using Microsoft.JSInterop
+@inject IDispatcher Dispatcher
+@inject ConfirmService Confirm
+@inject IJSRuntime JS
+
+<div class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto" dir="@(isAr ? "rtl" : "ltr")">
+    <div class="bg-white rounded-2xl w-[85vw] max-w-[1150px] p-6 shadow-2xl border border-slate-200 space-y-4 max-h-[92vh] flex flex-col">
+        <div class="flex items-center justify-between pb-3 border-b border-slate-200 shrink-0">
+            <div class="flex items-center gap-2">
+                <div class="flex items-center gap-1 p-2 rounded-xl bg-teal-50 text-teal-700">
+                    <Icon Name="FileSpreadsheet" Class="h-5 w-5" />
+                    <Icon Name="FileText" Class="h-5 w-5" />
+                </div>
+                <div>
+                    <h3 class="text-base font-black text-slate-800">@(isAr ? "استيراد العتاد والتجهيزات" : "Importation de matériel")</h3>
+                    <p class="text-xs text-slate-500">@(isAr ? "استيراد من Word أو Excel مع اختيار إنشاء الوثائق أو تأجيلها" : "Importer depuis Word ou Excel, avec ou sans création de documents")</p>
+                </div>
+            </div>
+            <button type="button" @onclick="OnClose" class="p-1 text-slate-400 hover:text-slate-600 rounded-lg"><Icon Name="X" Class="h-5 w-5" /></button>
+        </div>
+
+        @if (!string.IsNullOrEmpty(error))
+        {
+            <div class="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold flex items-center gap-2 shrink-0">
+                <Icon Name="AlertCircle" Class="h-4 w-4 shrink-0" />
+                <span>@error</span>
+            </div>
+        }
+
+        <div class="overflow-y-auto space-y-4 flex-1 pr-1">
+            <div class="rounded-xl border border-teal-200 bg-teal-50/60 p-3">
+                <label class="block text-xs font-bold text-slate-700 mb-2">@(isAr ? "طريقة الاستيراد" : "Mode d'importation")</label>
+                <select @bind="importMode" class="w-full rounded-lg border border-teal-300 bg-white p-2 text-xs font-bold">
+                    <option value="equipment_only">@(isAr ? "العتاد فقط — دون O.M أو C11 (يمكن إضافتهما لاحقاً)" : "Matériel seul — sans O.M ni C11 (ajout ultérieur possible)")</option>
+                    <option value="with_documents">@(isAr ? "العتاد مع O.M و C11" : "Matériel avec O.M et C11")</option>
+                </select>
+            </div>
+
+            <div class="p-4 bg-teal-50/70 border border-teal-200/80 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div class="text-xs text-teal-900 leading-relaxed">
+                    <span class="font-bold block text-sm">@(isAr ? "تحميل النماذج الرسمية الجاهزة للاستيراد (Word & Excel)" : "Télécharger les modèles officiels d'importation (Word & Excel)")</span>
+                    <span>@(isAr ? "قم بتحميل نموذج Word (.docx) أو Excel (.xlsx) جاهز مع أعمدة أمر التحرك (O.M) ووثيقة الخروج." : "Téléchargez le modèle Word (.docx) ou Excel (.xlsx) avec colonnes O.M et Bon de sortie pour préparer vos données.")</span>
+                </div>
+                <div class="flex items-center gap-2 shrink-0">
+                    <button type="button" @onclick='() => DownloadTemplate("xlsx")' class="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold shadow-xs transition" title="@(isAr ? "تحميل نموذج Excel (.xlsx)" : "Télécharger modèle Excel (.xlsx)")">
+                        <Icon Name="FileSpreadsheet" Class="h-4 w-4" /><span>@(isAr ? "نموذج Excel" : "Modèle Excel")</span>
+                    </button>
+                    <button type="button" @onclick='() => DownloadTemplate("docx")' class="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold shadow-xs transition" title="@(isAr ? "تحميل نموذج Word (.docx)" : "Télécharger modèle Word (.docx)")">
+                        <Icon Name="FileText" Class="h-4 w-4" /><span>@(isAr ? "نموذج Word" : "Modèle Word")</span>
+                    </button>
+                </div>
+            </div>
+
+            @if (importMode == "with_documents")
+            {
+                <div class="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
+                    <span class="text-xs font-black text-slate-700 block">@(isAr ? "بيانات أمر التحرك ووثيقة الخروج وسند C11 (اختيارية أو مستخرجة من الملف)" : "Références O.M, Bon de sortie et سند C11 (optionnelles ou extraites du fichier)")</span>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
+                        <div>
+                            <label class="block text-[11px] font-bold text-slate-600 mb-1">@(isAr ? "رقم أمر التحرك (O.M)" : "N° Ordre de Mouvement (O.M)")</label>
+                            <input type="text" @bind="omNumber" placeholder="OM-2026-042" class="w-full text-xs font-bold p-2 border border-slate-300 rounded-lg bg-white" />
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-bold text-slate-600 mb-1">@(isAr ? "تاريخ أمر التحرك" : "Date O.M")</label>
+                            <input type="date" value="@omDate" @onchange="e => omDate = e.Value?.ToString() ?? string.Empty" class="w-full text-xs font-bold p-2 border border-slate-300 rounded-lg bg-white" />
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-bold text-slate-600 mb-1">@(isAr ? "سنة المخطط" : "Année du Plan")</label>
+                            <input type="text" @bind="planYear" placeholder="2026" class="w-full text-xs font-bold p-2 border border-slate-300 rounded-lg bg-white" />
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-bold text-slate-600 mb-1">@(isAr ? "رقم وثيقة الخروج" : "N° Bon de Sortie")</label>
+                            <input type="text" @bind="exitVoucherNumber" placeholder="BS-8891" class="w-full text-xs font-bold p-2 border border-slate-300 rounded-lg bg-white" />
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-bold text-slate-600 mb-1">@(isAr ? "تاريخ وثيقة الخروج" : "Date Bon de Sortie")</label>
+                            <input type="date" value="@exitVoucherDate" @onchange="e => exitVoucherDate = e.Value?.ToString() ?? string.Empty" class="w-full text-xs font-bold p-2 border border-slate-300 rounded-lg bg-white" />
+                        </div>
+                    </div>
+                </div>
+            }
+
+            <div class="border-2 border-dashed border-slate-300 rounded-xl p-5 text-center hover:border-teal-500 transition-colors bg-slate-50">
+                <Icon Name="Upload" Class="h-7 w-7 text-slate-400 mx-auto mb-2" />
+                <p class="text-xs font-bold text-slate-700">@(isAr ? "اختر ملف Word (.docx) أو Excel (.xlsx, .xls)" : "Sélectionnez un fichier Word (.docx) ou Excel (.xlsx, .xls)")</p>
+                <InputFile OnChange="HandleFileChange" accept=".xlsx, .xls, .csv, .docx, .doc" class="hidden" id="file-upload-input" />
+                <label for="file-upload-input" class="mt-2 inline-block px-4 py-1.5 bg-slate-800 text-white text-xs font-bold rounded-lg cursor-pointer hover:bg-slate-700 transition">
+                    @(fileName ?? (isAr ? "تصفح الملفات..." : "Parcourir les fichiers..."))
+                </label>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3 p-3 bg-slate-50 border border-slate-200 rounded-xl">
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1">@(isAr ? "المصلحة المستلمة في السند (العتاد دون سند يتبع مصلحة المخزن)" : "Destinataire du document (sans document : service du magasin)")</label>
+                    <select @bind="selectedUnit" disabled="@(importMode == "equipment_only")" class="w-full text-xs p-2 border border-slate-300 rounded-lg bg-white font-bold">
+                        @foreach (var u in Units)
+                        {
+                            <option value="@u.Id">@(isAr ? Or(u.NameAr, u.Name) : Or(u.NameFr, u.Name)) (@u.Code)</option>
+                        }
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1">@(isAr ? "مكان التخزين الافتراضي" : "Emplacement de stockage par défaut")</label>
+                    <select @bind="selectedLocation" class="w-full text-xs p-2 border border-slate-300 rounded-lg bg-white font-bold">
+                        @foreach (var l in Locations)
+                        {
+                            <option value="@l.Id">@(isAr ? Or(l.NameAr, l.Name) : Or(l.NameFr, l.Name)) (@l.Code)</option>
+                        }
+                    </select>
+                </div>
+            </div>
+
+            @if (parsedRows.Count > 0)
+            {
+                <div class="space-y-2">
+                    <div class="flex items-center justify-between text-xs font-black text-slate-700">
+                        <span class="flex items-center gap-1.5">
+                            <Icon Name="CheckCircle" Class="h-4 w-4 text-emerald-600" />
+                            @(isAr ? $"الأجهزة الجاهزة للاستيراد ({parsedRows.Count})" : $"Équipements prêts à être importés ({parsedRows.Count})")
+                        </span>
+                        <span class="text-slate-400 font-normal">@(isAr ? "معاينة أولية للبيانات" : "Aperçu des colonnes")</span>
+                    </div>
+                    <div class="max-h-56 overflow-y-auto border border-slate-200 rounded-xl">
+                        <table class="w-full text-left text-xs text-slate-600 border-collapse">
+                            <thead class="bg-slate-100 sticky top-0 border-b border-slate-200 font-bold text-slate-700">
+                                <tr>
+                                    <th class="p-2 border-r border-slate-200">#</th>
+                                    <th class="p-2 border-r border-slate-200">@(isAr ? "رقم الجرد" : "N° Inv.")</th>
+                                    <th class="p-2 border-r border-slate-200">@(isAr ? "التسمية" : "Désignation")</th>
+                                    <th class="p-2 border-r border-slate-200">@(isAr ? "العلامة / الموديل" : "Marque / Modèle")</th>
+                                    <th class="p-2 border-r border-slate-200">@(isAr ? "الرقم التسلسلي" : "N° Série")</th>
+                                    <th class="p-2 border-r border-slate-200">@(isAr ? "الصنف" : "Catégorie")</th>
+                                    @if (importMode == "with_documents")
+                                    {
+                                        <th class="p-2">@(isAr ? "أمر التحرك" : "O.M")</th>
+                                    }
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @for (var idx = 0; idx < parsedRows.Count; idx++)
+                                {
+                                    var row = parsedRows[idx];
+                                    var brandModel = string.Join(" - ", new[] { row.Brand, row.Model }.Where(v => v.Length > 0));
+                                    <tr class="border-b border-slate-100 hover:bg-slate-50">
+                                        <td class="p-2 border-r border-slate-200 font-mono text-[10px] text-slate-400">@(idx + 1)</td>
+                                        <td class="p-2 border-r border-slate-200 font-mono font-bold text-teal-700">@(row.InventoryNumber.Length > 0 ? row.InventoryNumber : "—")</td>
+                                        <td class="p-2 border-r border-slate-200 font-bold text-slate-800">@row.Designation</td>
+                                        <td class="p-2 border-r border-slate-200">@(brandModel.Length > 0 ? brandModel : "—")</td>
+                                        <td class="p-2 border-r border-slate-200 font-mono">@(row.SerialNumber.Length > 0 ? row.SerialNumber : "—")</td>
+                                        <td class="p-2 border-r border-slate-200">@row.CategoryName</td>
+                                        @if (importMode == "with_documents")
+                                        {
+                                            <td class="p-2 text-slate-500 font-mono">@(row.OmNumber.Length > 0 ? row.OmNumber : omNumber.Length > 0 ? omNumber : "—")</td>
+                                        }
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            }
+        </div>
+
+        <div class="flex items-center justify-between pt-3 border-t border-slate-200 shrink-0">
+            <button type="button" @onclick="OnClose" class="px-4 py-2 border border-slate-300 text-slate-700 rounded-xl text-xs font-bold hover:bg-slate-50 transition">@(isAr ? "إلغاء" : "Annuler")</button>
+            <button type="button" @onclick="HandleImport" disabled="@(loading || parsedRows.Count == 0)" class="px-5 py-2 bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold shadow-sm transition flex items-center gap-1.5">
+                <Icon Name="CheckCircle" Class="h-4 w-4" />
+                <span>
+                    @(loading
+                        ? (isAr ? "جاري الاستيراد..." : "Importation en cours...")
+                        : (isAr ? $"تأكيد استيراد {parsedRows.Count} جهاز{(importMode == "with_documents" ? " وإنشاء C11" : " دون وثائق")}" : $"Confirmer l'importation de {parsedRows.Count} équipement(s){(importMode == "with_documents" ? " avec C11" : " sans documents")}"))
+                </span>
+            </button>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter] public IReadOnlyList<CategoryRef> Categories { get; set; } = [];
+    [Parameter] public IReadOnlyList<UnitOption> Units { get; set; } = [];
+    [Parameter] public IReadOnlyList<LocationOption> Locations { get; set; } = [];
+    [Parameter] public EventCallback<string> OnImportSuccess { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private bool isAr => L.IsAr;
+    private string? fileName;
+    private List<ImportEquipmentRow> parsedRows = [];
+    private string importMode = "with_documents";
+    private string documentNumber = "";
+    private string omNumber = "";
+    private string omDate = DateTime.Today.ToString("yyyy-MM-dd");
+    private string planYear = DateTime.Today.Year.ToString();
+    private string exitVoucherNumber = "";
+    private string exitVoucherDate = DateTime.Today.ToString("yyyy-MM-dd");
+    private string selectedUnit = "";
+    private string selectedLocation = "";
+    private bool loading;
+    private string error = "";
+
+    protected override void OnInitialized()
+    {
+        selectedUnit = Units.FirstOrDefault(u => u.Code == "C.I")?.Id ?? Units.FirstOrDefault()?.Id ?? "";
+        selectedLocation = Locations.FirstOrDefault(l => l.WarehouseId == "wh-main-01")?.Id ?? Locations.FirstOrDefault()?.Id ?? "";
+    }
+
+    private static string Or(string? value, string? fallback) => string.IsNullOrEmpty(value) ? fallback ?? "" : value;
+
+    private async Task DownloadTemplate(string extension)
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("gemi.download", $"/equipment/import/template.{extension}?lang={L.Language}");
+        }
+        catch (Exception)
+        {
+            error = extension == "xlsx"
+                ? (isAr ? "تعذر إنشاء نموذج Excel" : "Impossible de générer le modèle Excel")
+                : (isAr ? "تعذر إنشاء نموذج Word" : "Impossible de générer le modèle Word");
+        }
+    }
+
+    private async Task HandleFileChange(InputFileChangeEventArgs e)
+    {
+        var selected = e.File;
+        fileName = selected.Name;
+        error = "";
+        parsedRows = [];
+        try
+        {
+            using var buffer = new MemoryStream();
+            await using (var stream = selected.OpenReadStream(maxAllowedSize: 20 * 1024 * 1024))
+            {
+                await stream.CopyToAsync(buffer);
+            }
+            buffer.Position = 0;
+            var raw = ImportFiles.ReadRows(buffer, selected.Name);
+            if (raw.Count == 0)
+            {
+                error = isAr ? "الملف المختار فارغ أو لا يحتوي على صفوف بيانات" : "Le fichier sélectionné est vide ou ne contient aucune ligne";
+                return;
+            }
+            var preview = EquipmentImportPreview.Build(raw, Categories, Locations, L.Language);
+            if (preview.Rows.Count == 0)
+            {
+                error = isAr ? "لم يتم العثور على أجهزة صالحة في الملف (تأكد من وجود عمود رقم الجرد أو التسمية)" : "Aucun équipement valide trouvé (vérifiez la présence des colonnes N° Inventaire ou Désignation)";
+                return;
+            }
+            if (preview.DetectedOm.Length > 0 && omNumber.Length == 0) omNumber = preview.DetectedOm;
+            if (preview.DetectedOmDate.Length > 0) omDate = preview.DetectedOmDate;
+            if (preview.DetectedPlanYear.Length > 0) planYear = preview.DetectedPlanYear;
+            if (preview.DetectedExitVoucher.Length > 0 && exitVoucherNumber.Length == 0) exitVoucherNumber = preview.DetectedExitVoucher;
+            if (preview.DetectedExitVoucherDate.Length > 0) exitVoucherDate = preview.DetectedExitVoucherDate;
+            importMode = preview.DetectedOm.Length > 0 || preview.DetectedC11.Length > 0 || preview.DetectedExitVoucher.Length > 0
+                ? "with_documents" : "equipment_only";
+            parsedRows = preview.Rows.ToList();
+        }
+        catch (BusinessRuleException ex)
+        {
+            error = ex.Message;
+        }
+        catch (Exception)
+        {
+            error = isAr ? "تعذر قراءة الملف: تأكد من التنسيق" : "Erreur lors de la lecture du fichier : vérifiez le format";
+        }
+    }
+
+    private async Task HandleImport()
+    {
+        if (parsedRows.Count == 0)
+        {
+            error = isAr ? "لا توجد بيانات للاستيراد" : "Aucune donnée à importer";
+            return;
+        }
+        loading = true;
+        error = "";
+        try
+        {
+            var command = new ImportEquipmentCommand(importMode, parsedRows, documentNumber, selectedUnit, selectedLocation,
+                omNumber, omDate, planYear, exitVoucherNumber, exitVoucherDate);
+            var result = await Dispatcher.SendAsync(command);
+            if (result.RequiresDestinationConfirmation)
+            {
+                // useConfirmImportDestination(data, 'equipment')
+                var confirmed = await Confirm.AskAsync(new ConfirmRequest(
+                    Title: isAr ? "تأكيد المسؤول قبل الاستيراد" : "Confirmation du responsable avant import",
+                    Message: isAr ? $"سيتم استيراد {result.AffectedCount} قطعة عتاد إلى:" : $"{result.AffectedCount} équipement(s) vont être importé(s) vers :",
+                    Details: result.DestinationNames ?? [],
+                    Tone: "info",
+                    ConfirmLabel: isAr ? "استيراد" : "Importer"));
+                if (!confirmed) return;
+                result = await Dispatcher.SendAsync(command with { ConfirmedDestinationKey = result.DestinationKey });
+            }
+            await OnImportSuccess.InvokeAsync(result.Message);
+            await OnClose.InvokeAsync();
+        }
+        catch (BusinessRuleException ex)
+        {
+            error = ex.Message;
+        }
+        catch (Exception)
+        {
+            error = isAr ? "حدث خطأ أثناء استيراد البيانات" : "Erreur lors de l'importation";
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+}

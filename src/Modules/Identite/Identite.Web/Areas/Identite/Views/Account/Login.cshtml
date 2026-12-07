@@ -1,0 +1,92 @@
+@model GEMI.Modules.Identite.Web.Areas.Identite.Models.LoginViewModel
+@{
+    Layout = "_BlankLayout";
+    string OrgLabel(string field) => Model.Organization?.Label(field, L.IsAr) ?? "";
+}
+@* Page de connexion (ex-app/login/page.jsx). *@
+<div class="min-h-screen bg-gradient-to-br from-[#0b2e33] via-[#123b42] to-[#1d5660] flex items-center justify-center p-4 relative">
+    <button type="button" onclick="gemi.toggleLanguage()"
+            class="absolute top-4 end-4 rounded-xl border border-white/30 bg-white/10 px-3 py-1.5 text-xs font-black text-white hover:bg-white/20">
+        @L.T("switchLanguage")
+    </button>
+    <div class="w-[88vw] max-w-[1280px] grid grid-cols-1 lg:grid-cols-2 lg:grid-rows-[1fr_auto] bg-white rounded-[2rem] shadow-2xl overflow-hidden border border-white/20">
+        <div class="lg:col-start-1 lg:row-start-1 bg-gradient-to-b from-[#0b2e33] via-[#123b42] to-[#174a51] p-8 text-white text-center relative overflow-hidden flex flex-col items-center justify-center">
+            <div class="absolute top-0 right-0 -mr-10 -mt-10 w-48 h-48 bg-amber-300/10 rounded-full blur-3xl pointer-events-none"></div>
+            <div class="absolute bottom-0 left-0 -ml-10 -mb-10 w-48 h-48 bg-teal-300/10 rounded-full blur-3xl pointer-events-none"></div>
+            <div class="relative mb-3 max-w-[340px] w-full">
+                <img src="/images/logeci-brand.png" width="1024" height="572"
+                     alt="LOGECI - Logiciel de Gestion des Équipements et Consommables Informatiques"
+                     class="w-full h-auto object-contain rounded-2xl shadow-2xl border border-white/10 mx-auto transition-transform duration-300 hover:scale-[1.02]" />
+            </div>
+            <div class="inline-flex items-center justify-center px-4 py-1.5 rounded-full bg-amber-300/10 border border-amber-200/25 text-amber-100 text-xs font-bold tracking-wide mt-2 mb-2 max-w-[90%]">
+                <span>✨ @L.T("login.productSlogan")</span>
+            </div>
+            <p class="text-slate-300 text-xs font-semibold mt-1">
+                @(OrgLabel("institution_name") is { Length: > 0 } name ? name : L.T("login.institutionSubtitle"))
+            </p>
+            @if (Model.Organization is not null)
+            {
+                <p class="text-slate-400 text-[11px] mt-0.5">
+                    @string.Join(" — ", new[] { OrgLabel("unit_name"), OrgLabel("managing_service") }.Where(s => s.Length > 0))
+                </p>
+            }
+        </div>
+
+        @if (Model.RequiresInitialSetup)
+        {
+            <div class="lg:col-start-1 lg:row-start-2 bg-amber-50 border-y border-amber-200/80 px-8 py-5 flex items-start space-x-3 space-x-reverse text-amber-900 text-xs">
+                @Html.Icon("KeyRound", "h-5 w-5 text-amber-600 flex-shrink-0 mt-0.5")
+                <div>
+                    <span class="font-bold block">@L.T("login.initialNoticeTitle")</span>
+                    <span>@L.T("login.initialNotice", new { username = "admin" })</span>
+                </div>
+            </div>
+        }
+
+        <form id="login-form" method="post" action="/login" class="lg:col-start-2 lg:row-span-2 p-8 lg:p-12 space-y-5 flex flex-col justify-center">
+            @Html.AntiForgeryToken()
+            @if (!string.IsNullOrEmpty(Model.Error))
+            {
+                <div class="rounded-xl bg-rose-50 border border-rose-200 text-rose-700 px-4 py-3 text-sm flex items-center space-x-2 space-x-reverse">
+                    @Html.Icon("AlertCircle", "h-5 w-5 flex-shrink-0")
+                    <span>@Model.Error</span>
+                </div>
+            }
+            <div>
+                <label for="username" class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">@L.T("login.username")</label>
+                <div class="relative">
+                    @Html.Icon("User", "absolute right-3.5 top-1/2 -translate-y-1/2 h-5 w-5 text-slate-400")
+                    <input id="username" name="Username" type="text" required value="@Model.Username" placeholder="admin" autocomplete="username"
+                           class="w-full pr-11 pl-4 py-2.5 rounded-xl border border-slate-300 focus:border-teal-700 focus:ring-2 focus:ring-teal-600/20 text-sm outline-none transition-all font-medium text-slate-800" />
+                </div>
+            </div>
+            <div>
+                <label for="password" class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">@L.T("login.password")</label>
+                <div class="relative">
+                    @Html.Icon("Lock", "absolute right-3.5 top-1/2 -translate-y-1/2 h-5 w-5 text-slate-400")
+                    <input id="password" name="Password" type="password" autocomplete="current-password"
+                           placeholder="@(Model.RequiresInitialSetup ? L.T("login.setupCodePlaceholder") : L.T("login.password"))"
+                           class="w-full pr-11 pl-4 py-2.5 rounded-xl border border-slate-300 focus:border-teal-700 focus:ring-2 focus:ring-teal-600/20 text-sm outline-none transition-all font-medium text-slate-800" />
+                </div>
+                @if (Model.RequiresInitialSetup)
+                {
+                    <p class="text-[11px] text-slate-500 mt-1">@L.T("login.setupCodeHelp")</p>
+                }
+            </div>
+            <button type="submit" id="login-submit"
+                    class="w-full py-3 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-bold text-sm shadow-md shadow-teal-900/20 flex items-center justify-center space-x-2 space-x-reverse transition-all active:scale-[0.99] disabled:opacity-50">
+                <span>@L.T("login.signIn")</span>
+                @Html.Icon("ArrowLeft", "h-4 w-4")
+            </button>
+        </form>
+    </div>
+</div>
+@section Scripts {
+    <script>
+        document.getElementById('login-form').addEventListener('submit', function () {
+            const button = document.getElementById('login-submit');
+            button.disabled = true;
+            button.innerHTML = '<span>@L.T("login.signingIn")</span>';
+        });
+    </script>
+}

@@ -22,6 +22,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Scripts du pack de déploiement SQL Server (repris tels quels de lib/sqlserver-generator.js). -->
+    <EmbeddedResource Include="Synchronisation\SqlServerPack\*" LogicalName="GEMI.SqlServerPack.%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\..\Shared\GEMI.SharedKernel\GEMI.SharedKernel.csproj" />
     <ProjectReference Include="..\Identite.Contracts\Identite.Contracts.csproj" />
     <ProjectReference Include="..\..\Organisation\Organisation.Contracts\Organisation.Contracts.csproj" />

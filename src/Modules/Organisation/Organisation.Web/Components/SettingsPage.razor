@@ -1,5 +1,4 @@
 @* Paramètres : structures, personnel, identité de l'installation, magasins, catégories, grades (ex-app/settings/page.jsx). *@
-@* L'onglet « SQL Server & synchronisation » n'existe plus : SQL Server est désormais la base de travail. *@
 @implements IDisposable
 @using GEMI.Modules.Organisation.Core.Features.Settings
 @using GEMI.Modules.Organisation.Contracts.Extensibility
@@ -67,6 +66,11 @@
 
     @* Main Tab Panels *@
     <div class="bg-white rounded-b-2xl p-6 shadow-sm border border-t-0 border-slate-200 min-h-[420px]">
+        @if (activeTab == "sqlserver" && IsAdmin)
+        {
+            <SqlServerSyncPanel />
+        }
+
         @if (activeTab == "organization")
         {
             <form @onsubmit="SaveOrgAsync" class="w-full space-y-6">

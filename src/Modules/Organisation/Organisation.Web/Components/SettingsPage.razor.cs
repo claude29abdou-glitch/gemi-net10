@@ -63,6 +63,7 @@ public partial class SettingsPage
         new("warehouses", Tr("Magasins & Emplacements", "المخازن وأماكن الحفظ"), "Warehouse"),
         new("categories", Tr("Catégories de matériel", "أصناف العتاد والمستهلكات"), "Tag"),
         new("ranks", Tr("Grades militaires", "الرتب العسكرية"), "Award"),
+        .. (IsAdmin ? new[] { new TabInfo("sqlserver", Tr("SQL Server & synchronisation", "SQL Server والمزامنة"), "Database") } : []),
     ];
 
     protected override async Task OnInitializedAsync()

@@ -30,7 +30,7 @@ public sealed class Dispatcher(IServiceScopeFactory scopeFactory, ICurrentUser c
         var handler = scope.ServiceProvider.GetRequiredService(handlerType);
         var handle = handlerType.GetMethod("HandleAsync")!;
         var session = scope.ServiceProvider.GetRequiredService<Persistence.IDbSession>();
-        var result = await session.InTransactionAsync(() => (Task<TResponse>)handle.Invoke(handler, [command, cancellationToken])!);
+        var result = await session.InTransactionAsync(() => Invoke<Task<TResponse>>(handle, handler, [command, cancellationToken]));
         scope.ServiceProvider.GetRequiredService<Events.IDataChangeNotifier>().Notify(command.GetType().Name);
         return result;
     }
@@ -40,7 +40,7 @@ public sealed class Dispatcher(IServiceScopeFactory scopeFactory, ICurrentUser c
         await using var scope = CreateScope();
         var handlerType = typeof(IQueryHandler<,>).MakeGenericType(query.GetType(), typeof(TResponse));
         var handler = scope.ServiceProvider.GetRequiredService(handlerType);
-        return await (Task<TResponse>)handlerType.GetMethod("HandleAsync")!.Invoke(handler, [query, cancellationToken])!;
+        return await Invoke<Task<TResponse>>(handlerType.GetMethod("HandleAsync")!, handler, [query, cancellationToken]);
     }
 
     public async Task<T> RunAsync<T>(Func<IServiceProvider, Task<T>> work)
@@ -54,6 +54,23 @@ public sealed class Dispatcher(IServiceScopeFactory scopeFactory, ICurrentUser c
         var scope = scopeFactory.CreateAsyncScope();
         scope.ServiceProvider.GetRequiredService<CurrentUserAccessor>().CopyFrom(currentUser);
         return scope;
+    }
+
+    /// <summary>
+    /// Appel par réflexion d'un gestionnaire : une exception levée avant le premier await (gestionnaire non async)
+    /// remonte telle quelle (BusinessRuleException 403…) et non enveloppée dans une TargetInvocationException.
+    /// </summary>
+    private static T Invoke<T>(System.Reflection.MethodInfo method, object handler, object?[] arguments)
+    {
+        try
+        {
+            return (T)method.Invoke(handler, arguments)!;
+        }
+        catch (System.Reflection.TargetInvocationException ex) when (ex.InnerException is not null)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
+            throw;
+        }
     }
 
     private static void RunValidators(IServiceProvider provider, object request)

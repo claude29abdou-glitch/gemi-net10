@@ -19,11 +19,13 @@ namespace GEMI.IntegrationTests.Infrastructure;
 public sealed class GemiTestHost : IAsyncDisposable
 {
     private readonly ServiceProvider _services;
+    private readonly bool _ownsDatabase;
 
-    private GemiTestHost(TestDatabase database, ServiceProvider services)
+    private GemiTestHost(TestDatabase database, ServiceProvider services, bool ownsDatabase)
     {
         Database = database;
         _services = services;
+        _ownsDatabase = ownsDatabase;
     }
 
     public TestDatabase Database { get; }
@@ -31,7 +33,8 @@ public sealed class GemiTestHost : IAsyncDisposable
     /// <summary>Installation neuve : la base est créée par l'application, puis les données de départ des modules.</summary>
     public static Task<GemiTestHost> StartAsync() => StartAsync(TestDatabase.New());
 
-    public static async Task<GemiTestHost> StartAsync(TestDatabase database)
+    /// <param name="ownsDatabase">false : la base survit à l'arrêt de l'hôte (simulation d'un redémarrage).</param>
+    public static async Task<GemiTestHost> StartAsync(TestDatabase database, bool ownsDatabase = true)
     {
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
@@ -51,7 +54,7 @@ public sealed class GemiTestHost : IAsyncDisposable
 
         var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
         await provider.GetRequiredService<DatabaseMigrator>().MigrateAsync();
-        return new GemiTestHost(database, provider);
+        return new GemiTestHost(database, provider, ownsDatabase);
     }
 
     /// <summary>Dispatcher agissant au nom d'un utilisateur du rôle donné (ADMIN par défaut).</summary>
@@ -88,7 +91,7 @@ public sealed class GemiTestHost : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await _services.DisposeAsync();
-        Database.Dispose();
+        if (_ownsDatabase) Database.Dispose();
     }
 
     private sealed class TestEnvironment(string contentRoot) : IHostEnvironment

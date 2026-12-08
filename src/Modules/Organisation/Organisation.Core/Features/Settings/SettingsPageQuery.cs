@@ -151,7 +151,7 @@ internal sealed class GetSettingsPageHandler(IDbSession db, IEnumerable<IOrganis
 
         var structures = await db.QueryAsync<StructureRow>("""
             SELECT u.*, p.name AS parent_name,
-              resp.last_name + ' ' + resp.first_name AS responsible_person_name,
+              resp.last_name || ' ' || resp.first_name AS responsible_person_name,
               resp.full_name_ar AS responsible_person_name_ar,
               rr.label_ar AS responsible_rank_ar,
               (SELECT COUNT(*) FROM personnel pe WHERE pe.organizational_unit_id = u.id AND pe.status <> 'ARCHIVED') AS personnel_count

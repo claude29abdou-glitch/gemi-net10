@@ -6,6 +6,8 @@ if not exist logs mkdir logs
 powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-ChildItem -LiteralPath '%~dp0' -Recurse -File | Unblock-File" >nul 2>&1
 set ASPNETCORE_ENVIRONMENT=Production
 set DOTNET_EnableWriteXorExecute=0
+REM Emplacement des donnees ecrit par l'installateur (C:\ProgramData\GEMI) ; absent pour une copie du zip (data\ a cote de GEMI.exe).
+if exist "%~dp0gemi-installation.cmd" call "%~dp0gemi-installation.cmd"
 if exist "%~dp0gemi-env.cmd" call "%~dp0gemi-env.cmd"
 powershell -NoProfile -ExecutionPolicy Bypass -Command "& '%~dp0GEMI.exe' 2>&1 | Tee-Object -FilePath '%~dp0logs\demarrage.log'; exit $LASTEXITCODE"
 if "%ERRORLEVEL%"=="-1073741819" if not exist "%~dp0gemi-env.cmd" (

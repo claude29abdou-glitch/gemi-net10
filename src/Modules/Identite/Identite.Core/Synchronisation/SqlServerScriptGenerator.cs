@@ -12,8 +12,21 @@ public static class SqlServerScriptGenerator
 {
     private sealed record Column(string Name, string Type, bool NotNull, string? Default, int Pk);
 
-    /// <summary>getSqlServerColumnDef : type T-SQL d'une colonne SQLite (d'après son nom, puis son type).</summary>
+    /// <summary>
+    /// Correctif par rapport à la version Next.js : une colonne d'une contrainte d'unicité ou d'un index ne peut pas
+    /// être en NVARCHAR(MAX) dans SQL Server (le script s'arrêtait sur accounting_documents.number, reference_values…),
+    /// et une clé étrangère doit avoir la même longueur que la clé primaire visée (NVARCHAR(128)).
+    /// </summary>
     private static string ColumnDef(string table, Column col)
+    {
+        if (col.Pk == 0 && ForeignKeys.Any(f => f.From == table && f.Col == col.Name)) return $"[{col.Name}] NVARCHAR(128) NULL";
+        var definition = BaseColumnDef(table, col);
+        var keyed = UniqueConstraints.Any(u => u.Table == table && u.Cols.Contains(col.Name)) || Indexes.Any(i => i.Table == table && i.Cols.Contains(col.Name));
+        return keyed ? definition.Replace("NVARCHAR(MAX)", "NVARCHAR(450)") : definition;
+    }
+
+    /// <summary>getSqlServerColumnDef : type T-SQL d'une colonne SQLite (d'après son nom, puis son type).</summary>
+    private static string BaseColumnDef(string table, Column col)
     {
         var name = col.Name;
         var sqliteType = col.Type.ToUpperInvariant();
@@ -372,11 +385,25 @@ public static class SqlServerScriptGenerator
         foreach (var fk in ForeignKeys)
         {
             var fkName = $"FK_{fk.From}_{fk.Col}";
+            var add = $"ALTER TABLE [dbo].[{fk.From}] WITH CHECK ADD CONSTRAINT [{fkName}] FOREIGN KEY ([{fk.Col}]) REFERENCES [dbo].[{fk.To}] ([{fk.ToCol}])";
             lines.Add($"IF NOT EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = N'{fkName}')");
             lines.Add("BEGIN");
-            lines.Add($"    ALTER TABLE [dbo].[{fk.From}] WITH CHECK ADD CONSTRAINT [{fkName}]");
-            lines.Add($"    FOREIGN KEY ([{fk.Col}]) REFERENCES [dbo].[{fk.To}] ([{fk.ToCol}])");
-            lines.Add(fk.OnDel != "NO ACTION" ? $"    ON DELETE {fk.OnDel};" : "    ;");
+            if (fk.OnDel == "NO ACTION")
+            {
+                lines.Add($"    {add};");
+            }
+            else
+            {
+                // Correctif : SQL Server refuse certaines actions ON DELETE (« cycles or multiple cascade paths »,
+                // erreur 1785) ; la contrainte est alors créée sans action plutôt que d'arrêter le script.
+                lines.Add("    BEGIN TRY");
+                lines.Add($"        {add} ON DELETE {fk.OnDel};");
+                lines.Add("    END TRY");
+                lines.Add("    BEGIN CATCH");
+                lines.Add("        IF ERROR_NUMBER() NOT IN (1785, 1750) THROW;");
+                lines.Add($"        {add};");
+                lines.Add("    END CATCH");
+            }
             lines.Add("END");
             lines.Add("GO");
         }

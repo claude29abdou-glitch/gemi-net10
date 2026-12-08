@@ -136,6 +136,49 @@ public sealed class SqlServerSyncTests
         Assert.Equal(1, await host.ScalarAsync<long>("SELECT COUNT(*) FROM audit_logs WHERE action = 'SYNC_FAILED'"));
     }
 
+    [SqlServerFact]
+    public async Task Generated_full_script_builds_the_database_with_the_current_data()
+    {
+        await using var host = await GemiTestHost.StartAsync();
+        await using var server = await ScratchDatabase.CreateAsync(create: false);
+        string script;
+        await using (var db = new SqliteConnection($"Data Source={host.Database.FilePath};Pooling=False"))
+        {
+            await db.OpenAsync();
+            script = SqlServerScriptGenerator.DatabaseScript(db, includeData: true, server.Name);
+            var clean = SqlServerScriptGenerator.DatabaseScript(db, includeData: false, server.Name);
+            Assert.DoesNotContain("app_secrets] (", script.Split("-- 6. Chargement")[1]);
+            Assert.Contains("CREATE TABLE [dbo].[sync_runs]", clean);
+            using var zip = new System.IO.Compression.ZipArchive(new MemoryStream(SqlServerScriptGenerator.DeploymentZip(db, server.Name)));
+            Assert.Equal(["GEMI_SQLServer_Full_Snapshot.sql", "GEMI_SQLServer_Clean_Schema.sql", "deploy_to_sqlserver.ps1", "deploy.bat", "GUIDE_DEPLOIEMENT_SQLSERVER.txt"],
+                zip.Entries.Select(e => e.FullName).ToArray());
+        }
+
+        // Exécution lot par lot (séparateur GO), comme sqlcmd ou deploy_to_sqlserver.ps1.
+        var batches = System.Text.RegularExpressions.Regex.Split(script.TrimStart('﻿'), @"^\s*GO\s*$", System.Text.RegularExpressions.RegexOptions.Multiline);
+        await using (var master = new SqlConnection(new SqlConnectionStringBuilder(SqlServerFactAttribute.ConnectionString) { InitialCatalog = "master", Pooling = false }.ConnectionString))
+        {
+            await master.OpenAsync();
+            foreach (var batch in batches.Select(b => b.Trim()).Where(b => b.Length > 0))
+            {
+                await master.ExecuteAsync(batch, commandTimeout: 300);
+            }
+        }
+        await using var sql = server.Open();
+        Assert.Equal(await host.ScalarAsync<long>("SELECT COUNT(*) FROM organizational_units"), await sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM dbo.organizational_units"));
+        Assert.Equal(await host.ScalarAsync<long>("SELECT COUNT(*) FROM users"), await sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM dbo.users"));
+        Assert.True(await sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM sys.foreign_keys") > 20);
+
+        // La synchronisation s'appuie ensuite sur cette base typée (INT, DECIMAL, DATETIME2) sans voir de faux changements.
+        await using var admin = host.As();
+        await admin.RunAsync(sp => sp.GetRequiredService<ISqlServerSyncApi>().SaveConfigAsync(server.Input("both")));
+        var first = await admin.RunAsync(sp => sp.GetRequiredService<ISqlServerSyncApi>().RunNowAsync());
+        var second = await admin.RunAsync(sp => sp.GetRequiredService<ISqlServerSyncApi>().RunNowAsync());
+        Assert.Equal(0, second.Pulled);
+        Assert.Equal(0, second.Conflicts);
+        Assert.True(second.Pushed <= 1, $"premier passage : {first.Message} ; second : {second.Message}");
+    }
+
     [Fact]
     public async Task Password_encrypted_by_the_Next_js_version_is_still_readable()
     {

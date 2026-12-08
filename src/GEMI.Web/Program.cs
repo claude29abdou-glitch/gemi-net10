@@ -66,7 +66,7 @@ if (connectionMode?.Mode == "client")
 }
 if (connectionMode is not null)
 {
-    var host = connectionMode.Mode == "server" ? "0.0.0.0" : "localhost";
+    var host = GEMI.SharedKernel.Hosting.ConnectionSettings.SharesOnNetwork(connectionMode.Mode) ? "0.0.0.0" : "localhost";
     builder.Configuration["Urls"] = $"http://{host}:{connectionMode.Port}";
     builder.Configuration["BrowserUrl"] = $"http://localhost:{connectionMode.Port}";
     builder.WebHost.UseUrls($"http://{host}:{connectionMode.Port}");

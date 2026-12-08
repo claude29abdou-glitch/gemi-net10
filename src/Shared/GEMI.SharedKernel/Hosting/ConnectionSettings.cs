@@ -20,13 +20,19 @@ public sealed class ConnectionConfig
     [JsonPropertyName("mode")] public string Mode { get; set; } = "local";
     [JsonPropertyName("port")] public int Port { get; set; } = DefaultPort;
     [JsonPropertyName("server_address")] public string ServerAddress { get; set; } = "";
+    /// <summary>Mode sqlserver : intervalle de la synchronisation automatique (1 à 240 minutes).</summary>
+    [JsonPropertyName("sync_interval_minutes")] public int SyncIntervalMinutes { get; set; } = 5;
 }
 
 public sealed record LanAddress(string Name, string Address);
 
 public static class ConnectionSettings
 {
-    public static readonly string[] Modes = ["local", "server", "client"];
+    /// <summary>sqlserver : PC administrateur qui partage GEMI et synchronise sa base avec SQL Server.</summary>
+    public static readonly string[] Modes = ["local", "server", "client", "sqlserver"];
+
+    /// <summary>Modes où ce PC partage GEMI sur le réseau.</summary>
+    public static bool SharesOnNetwork(string? mode) => mode is "server" or "sqlserver";
 
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
@@ -75,6 +81,7 @@ public static class ConnectionSettings
         Mode = (config.Mode ?? "local").Trim().ToLowerInvariant(),
         Port = config.Port == 0 ? ConnectionConfig.DefaultPort : config.Port,
         ServerAddress = (config.ServerAddress ?? "").Trim(),
+        SyncIntervalMinutes = Math.Clamp(config.SyncIntervalMinutes <= 0 ? 5 : config.SyncIntervalMinutes, 1, 240),
     };
 
     private static bool ValidHost(string value) =>

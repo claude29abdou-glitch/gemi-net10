@@ -1,0 +1,73 @@
+===============================================================================
+LOGECI / GEMI - GUIDE DE DÉPLOIEMENT MICROSOFT SQL SERVER
+دليل نشر قاعدة بيانات LOGECI على خادم Microsoft SQL Server
+===============================================================================
+
+Ce pack contient tout le nécessaire pour déployer et connecter la base de données
+LOGECI (Gestion des Équipements et Consommables Informatiques) sur votre serveur SQL Server.
+
+Contenu du pack :
+-----------------
+1. GEMI_SQLServer_Full_Snapshot.sql :
+   Script complet contenant le schéma T-SQL natif et TOUTES vos données actuelles
+   (matériels, stocks, documents C11, C12, C13, utilisateurs, historiques).
+
+2. GEMI_SQLServer_Clean_Schema.sql :
+   Script vierge contenant le schéma T-SQL et les données de référence initiales
+   (pour une installation neuve sans reprendre les données existantes).
+
+3. deploy_to_sqlserver.ps1 :
+   Script PowerShell d'automatisation du déploiement en une seule commande.
+
+4. deploy.bat :
+   Double-cliquez pour lancer le déploiement interactif sous Windows.
+
+
+MÉTHODE 1 : DÉPLOIEMENT VIA SQL SERVER MANAGEMENT STUDIO (SSMS) (Recommandé)
+-----------------------------------------------------------------------------
+1. Ouvrez Microsoft SQL Server Management Studio (SSMS) ou Azure Data Studio.
+2. Connectez-vous à votre instance SQL Server (ex: localhost, SRV-SQL01, etc.).
+3. Ouvrez le fichier "GEMI_SQLServer_Full_Snapshot.sql" (Fichier -> Ouvrir -> Fichier).
+4. Cliquez sur "Exécuter" ou appuyez sur [F5].
+5. Le script crée automatiquement la base [{{DATABASE}}], toutes les tables,
+   les déclencheurs de synchronisation, les index et importe l'intégralité des données.
+
+
+MÉTHODE 2 : DÉPLOIEMENT AUTOMATIQUE EN UN CLIC (Script Windows)
+----------------------------------------------------------------
+1. Double-cliquez sur "deploy.bat" ou ouvrez PowerShell dans ce dossier :
+      .\deploy_to_sqlserver.ps1
+2. Renseignez le nom du serveur et choisissez le mode d'authentification.
+3. Le script effectue le déploiement et vous affiche les paramètres de connexion.
+
+
+MÉTHODE 3 : DÉPLOIEMENT EN LIGNE DE COMMANDE (sqlcmd)
+------------------------------------------------------
+Avec authentification Windows :
+   sqlcmd -S localhost -i GEMI_SQLServer_Full_Snapshot.sql
+
+Avec authentification SQL (sa) :
+   sqlcmd -S localhost -U sa -P VotreMotDePasse -i GEMI_SQLServer_Full_Snapshot.sql
+
+
+COMMENT CONNECTER L'APPLICATION GEMI AU SERVEUR :
+-------------------------------------------------
+Une fois la base déployée sur le serveur :
+1. Connectez-vous à l'application GEMI (en tant qu'administrateur).
+2. Ouvrez la page "Paramètres" -> onglet "Base SQL Server et synchronisation".
+3. Renseignez vos informations de connexion :
+   - Serveur         : Nom ou adresse IP de votre serveur SQL Server (ex: SRV-SQL01 ou 192.168.1.50)
+   - Instance        : (Laissez vide ou indiquez SQLEXPRESS si applicable)
+   - Port            : 1433
+   - Base de données : {{DATABASE}}
+   - Identifiant     : Votre utilisateur SQL Server (ou sa)
+   - Mot de passe    : Votre mot de passe
+4. Cliquez sur "Tester la connexion" : un message vert confirme la liaison.
+5. Cliquez sur "Enregistrer".
+6. Cochez "Activer la synchronisation avec SQL Server" et choisissez la direction :
+   - SQLite -> SQL Server (Miroir)
+   - SQL Server -> SQLite (Récupération)
+   - Dans les deux sens (Fusion bidirectionnelle automatique)
+
+L'application est maintenant connectée et synchronisée avec votre serveur SQL Server !
+===============================================================================

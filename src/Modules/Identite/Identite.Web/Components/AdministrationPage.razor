@@ -600,10 +600,12 @@
         var modes = new[]
         {
             ("local", "Monitor", Tr("Poste autonome", "جهاز مستقل"), Tr("GEMI n’est utilisé que sur ce PC.", "يُستعمل GEMI على هذا الجهاز فقط.")),
-            ("server", "Server", Tr("PC administrateur — partager la base", "جهاز المسؤول — مشاركة القاعدة"),
+            ("server", "Server", Tr("PC administrateur — partager la base (SQLite)", "جهاز المسؤول — مشاركة القاعدة (SQLite)"),
                 Tr("Ce PC garde la base de données. Les autres PC de l’intranet s’y connectent avec un navigateur.", "يحتفظ هذا الجهاز بقاعدة البيانات، وتتصل به أجهزة الشبكة الداخلية عبر المتصفح.")),
             ("client", "Laptop", Tr("Poste client — se connecter au PC administrateur", "جهاز عميل — الاتصال بجهاز المسؤول"),
                 Tr("Ce PC ouvre directement le GEMI du PC administrateur (même base, temps réel).", "يفتح هذا الجهاز GEMI الخاص بجهاز المسؤول مباشرة (نفس القاعدة وفي الوقت الحقيقي).")),
+            ("sqlserver", "Database", Tr("Synchronisé avec SQL Server", "متزامن مع SQL Server"),
+                Tr("Ce PC administrateur partage GEMI sur le réseau et synchronise sa base avec SQL Server. Les postes utilisateurs ouvrent ce PC.", "يشارك جهاز المسؤول التطبيق على الشبكة ويزامن قاعدته مع SQL Server. تتصل أجهزة المستخدمين بهذا الجهاز.")),
         };
         var port = connectionForm.Port > 0 ? connectionForm.Port : ConnectionConfig.DefaultPort;
         var shareUrls = addresses.Select(a => $"http://{a.Address}:{port}").ToList();
@@ -632,7 +634,7 @@
                 }
             </div>
 
-            @if (connectionForm.Mode == "server")
+            @if (connectionForm.Mode is "server" or "sqlserver")
             {
                 <div class="space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-5">
                     <label class="block max-w-xs text-xs font-bold text-slate-700">
@@ -682,6 +684,40 @@
                     }
                     @Hint(Tr("Au prochain lancement, GEMI ouvrira le PC administrateur. Si celui-ci ne répond pas, aucune base locale ne sera créée ni ouverte.",
                         "عند التشغيل القادم سيفتح GEMI جهاز المسؤول. إذا لم يستجب، لن تُنشأ أو تُفتح أي قاعدة محلية."))
+                </div>
+            }
+
+            @if (connectionForm.Mode == "sqlserver")
+            {
+                var configured = sqlServer is not null && !string.IsNullOrEmpty(sqlServer.Server) && !string.IsNullOrEmpty(sqlServer.DatabaseName);
+                var ok = configured && sqlServer!.Enabled;
+                <div class="space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-5">
+                    <div class="@($"flex items-start gap-2 rounded-xl border p-3 text-xs font-bold {(ok ? "border-emerald-200 bg-emerald-50 text-emerald-900" : "border-amber-300 bg-amber-50 text-amber-900")}")">
+                        <Icon Name="@(ok ? "CheckCircle2" : "AlertTriangle")" Class="h-4 w-4 shrink-0" />
+                        <span>
+                            @if (configured)
+                            {
+                                <text>SQL Server : <span dir="ltr" class="font-mono">@sqlServer!.Server / @sqlServer.DatabaseName</span>@(sqlServer.Enabled ? "" : Tr(" — synchronisation désactivée", " — المزامنة معطلة"))</text>
+                            }
+                            else
+                            {
+                                @Tr("Aucun serveur SQL Server n’est configuré.", "لم يتم إعداد أي خادم SQL Server.")
+                            }
+                            @if (!string.IsNullOrEmpty(sqlServer?.LastSyncAt))
+                            {
+                                <span class="mt-1 block font-normal">@Tr("Dernière synchro : ", "آخر مزامنة : ")@DateFormat.DateTimeText(sqlServer.LastSyncAt) — @sqlServer.LastMessage</span>
+                            }
+                        </span>
+                    </div>
+                    <a href="/settings?tab=sqlserver" class="inline-block text-xs font-bold text-teal-700 underline">
+                        @Tr("Configurer l’adresse SQL Server (Paramètres › SQL Server & synchronisation)", "إعداد عنوان SQL Server (الإعدادات › SQL Server والمزامنة)")
+                    </a>
+                    <label class="block max-w-xs text-xs font-bold text-slate-700">
+                        @Tr("Synchroniser toutes les (minutes)", "المزامنة كل (دقائق)")
+                        <input type="number" min="1" max="240" @bind="connectionForm.SyncIntervalMinutes" class="@($"{inputClass} mt-1 font-mono")" dir="ltr" />
+                    </label>
+                    @Hint(Tr("La synchronisation SQL Server s’exécute sur ce PC administrateur. Les postes utilisateurs utilisent tous la même base via GEMI et voient les changements immédiatement.",
+                        "تتم مزامنة SQL Server على جهاز المسؤول. تستعمل أجهزة المستخدمين القاعدة نفسها عبر التطبيق وتظهر التغييرات فوراً."))
                 </div>
             }
 

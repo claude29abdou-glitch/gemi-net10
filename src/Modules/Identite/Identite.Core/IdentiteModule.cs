@@ -24,6 +24,10 @@ public sealed class IdentiteModule : IModule
         services.AddScoped<IModuleInitializer, IdentiteInitializer>();
         services.AddScoped<Maintenance.DatabaseAdministration>();
         services.AddHostedService<Maintenance.AutoBackupService>();
+        services.AddScoped<Synchronisation.SyncConfigStore>();
+        services.AddScoped<Synchronisation.SqlServerSyncRunner>();
+        services.AddScoped<ISqlServerSyncApi, Synchronisation.SqlServerSyncApi>();
+        services.AddHostedService<Synchronisation.AutoSyncService>();
         services.AddHandlersFrom(typeof(IdentiteModule).Assembly);
     }
 }

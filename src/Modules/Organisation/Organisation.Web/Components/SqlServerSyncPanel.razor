@@ -1,0 +1,374 @@
+@* Onglet « SQL Server & synchronisation » des Paramètres (ex-components/SqlServerSyncPanel.jsx) : administrateur seulement. *@
+@using GEMI.Modules.Identite.Contracts
+@using Microsoft.Extensions.DependencyInjection
+@inject IDispatcher Dispatcher
+@inject ConfirmService Confirm
+
+<div class="w-full space-y-6">
+    <div class="border-b border-slate-200 pb-4">
+        <h2 class="flex items-center gap-2 text-lg font-black text-slate-800">
+            <Icon Name="Database" Class="h-5 w-5 text-emerald-600" />
+            @Tr("Base Microsoft SQL Server et synchronisation", "قاعدة بيانات Microsoft SQL Server والمزامنة")
+        </h2>
+        <p class="mt-1 text-xs text-slate-500">
+            @Tr("GEMI fonctionne en toute autonomie sur sa base locale SQLite (même hors ligne). Vous pouvez générer la base SQL Server, la déployer sur votre serveur centralisé et synchroniser les données à la demande.",
+                "يعمل LOGECI باستقلالية تامة على قاعدته المحلية SQLite (حتى دون اتصال بالشبكة). يمكنك إنشاء قاعدة بيانات SQL Server، ونشرها على خادمك المركزي ومزامنة البيانات عند الحاجة.")
+        </p>
+    </div>
+
+    @if (message is not null)
+    {
+        <div class="@($"flex items-start gap-2 rounded-xl border p-3 text-sm font-bold {(message.Value.Type == "success" ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-rose-200 bg-rose-50 text-rose-800")}")">
+            <Icon Name="@(message.Value.Type == "success" ? "CheckCircle" : "AlertCircle")" Class="mt-0.5 h-4 w-4 shrink-0" />
+            <span>@message.Value.Text</span>
+        </div>
+    }
+
+    @* 1. Déploiement et téléchargement *@
+    <section class="rounded-2xl border-2 border-emerald-600/30 bg-gradient-to-br from-emerald-50/50 via-white to-slate-50 p-5 shadow-sm">
+        <div class="flex flex-wrap items-center justify-between gap-4 border-b border-emerald-100 pb-3">
+            <div>
+                <div class="flex items-center gap-2">
+                    <span class="flex h-6 w-6 items-center justify-center rounded-full bg-emerald-700 text-xs font-black text-white">1</span>
+                    <h3 class="text-base font-black text-slate-800">@Tr("Générer & Télécharger la base SQL Server pour le serveur", "توليد وتحميل قاعدة بيانات SQL Server لنشرها على الخادم")</h3>
+                </div>
+                <p class="mt-1 text-xs text-slate-600">
+                    @Tr("Téléchargez les scripts T-SQL natifs prêts à l’emploi pour créer la base, toutes les tables, les déclencheurs de synchronisation et y injecter vos données.",
+                        "قم بتحميل ملفات T-SQL الجاهزة لإنشاء القاعدة، جميع الجداول، مشغلات المزامنة وإدراج بياناتك فيها مباشرة.")
+                </p>
+            </div>
+            <span class="rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-800">Microsoft SQL Server 2016-2022+ / Azure SQL</span>
+        </div>
+
+        <div class="mt-4 grid grid-cols-1 gap-4 md:grid-cols-3">
+            <div class="flex flex-col justify-between rounded-xl border-2 border-emerald-300 bg-white p-4 shadow-sm transition-all hover:border-emerald-600 hover:shadow-md">
+                <div>
+                    <div class="flex items-center justify-between">
+                        <Icon Name="FolderArchive" Class="h-6 w-6 text-emerald-600" />
+                        <span class="rounded bg-emerald-100 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-emerald-800">@Tr("Recommandé", "موصى به")</span>
+                    </div>
+                    <h4 class="mt-3 text-sm font-black text-slate-800">@Tr("Pack Complet de Déploiement (.zip)", "حزمة النشر الكاملة (.zip)")</h4>
+                    <p class="mt-1 text-xs text-slate-500">
+                        @Tr("Contient les scripts SQL complets, le script PowerShell automatisé (deploy_to_sqlserver.ps1), le lanceur deploy.bat et le guide d’instructions.",
+                            "يحتوي على سكربتات SQL الكاملة، سكربت PowerShell تلقائي، ملف bat ودليل التثبيت الشامل.")
+                    </p>
+                </div>
+                <a href="/api/sqlserver/download?type=bundle" download="GEMI_SQLServer_Deployment_Pack.zip" data-enhance-nav="false"
+                   class="mt-4 inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-2.5 text-xs font-bold text-white shadow hover:bg-emerald-800">
+                    <Icon Name="Download" Class="h-4 w-4" /><span>@Tr("Télécharger le Pack ZIP", "تحميل الحزمة الكاملة ZIP")</span>
+                </a>
+            </div>
+
+            <div class="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition-all hover:border-blue-500 hover:shadow-md">
+                <div>
+                    <div class="flex items-center justify-between">
+                        <Icon Name="FileCode" Class="h-6 w-6 text-blue-600" />
+                        <span class="rounded bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-blue-700">@Tr("Données Actuelles", "مع البيانات الحالية")</span>
+                    </div>
+                    <h4 class="mt-3 text-sm font-black text-slate-800">@Tr("Script SQL Complet avec Données (.sql)", "سكربت SQL كامل مع البيانات الحالية (.sql)")</h4>
+                    <p class="mt-1 text-xs text-slate-500">
+                        @Tr("Installe la base [GEMI] et importe instantanément l’intégralité de votre inventaire, documents C11/C12/C13 et stocks actuels.",
+                            "يثبت قاعدة البيانات [GEMI] وينقل فوراً كامل عتادك، مخزونك، وثائقك وحركاتك الحالية.")
+                    </p>
+                </div>
+                <a href="/api/sqlserver/download?type=full" download="GEMI_SQLServer_Full_Snapshot.sql" data-enhance-nav="false"
+                   class="mt-4 inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-bold text-white shadow hover:bg-blue-700">
+                    <Icon Name="Download" Class="h-4 w-4" /><span>@Tr("Télécharger le script .sql", "تحميل ملف .sql مع البيانات")</span>
+                </a>
+            </div>
+
+            <div class="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition-all hover:border-slate-400 hover:shadow-md">
+                <div>
+                    <div class="flex items-center justify-between">
+                        <Icon Name="FileText" Class="h-6 w-6 text-slate-600" />
+                        <span class="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700">@Tr("Schéma Vierge", "مخطط فارغ")</span>
+                    </div>
+                    <h4 class="mt-3 text-sm font-black text-slate-800">@Tr("Schéma Vierge + Données Initiales (.sql)", "مخطط فارغ مع البيانات الأولية (.sql)")</h4>
+                    <p class="mt-1 text-xs text-slate-500">
+                        @Tr("Structure complète neuve sans données de travail, avec uniquement les grades, catégories standards et l’administrateur par défaut.",
+                            "هيكل جديد ونظيف دون بيانات تشغيلية، يحتوي فقط على الرتب العسكرية، الأصناف وحساب المسؤول الافتراضي.")
+                    </p>
+                </div>
+                <a href="/api/sqlserver/download?type=clean" download="GEMI_SQLServer_Clean_Schema.sql" data-enhance-nav="false"
+                   class="mt-4 inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-slate-50 px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-100">
+                    <Icon Name="Download" Class="h-4 w-4" /><span>@Tr("Télécharger Schéma Vierge", "تحميل المخطط الفارغ")</span>
+                </a>
+            </div>
+        </div>
+
+        <div class="mt-4 border-t border-emerald-100 pt-3">
+            <button type="button" @onclick="() => showGuide = !showGuide" class="flex items-center gap-2 text-xs font-black text-emerald-800 hover:text-emerald-950">
+                <Icon Name="HelpCircle" Class="h-4 w-4 text-emerald-600" />
+                <span>@Tr("Comment déployer ce script sur votre serveur SQL Server ? (Guide pas à pas)", "كيف تنشر هذا الملف على خادم SQL Server؟ (دليل خطوة بخطوة)")</span>
+                <Icon Name="@(showGuide ? "ChevronUp" : "ChevronDown")" Class="h-4 w-4" />
+            </button>
+            @if (showGuide)
+            {
+                <div class="mt-3 space-y-3 rounded-xl bg-white p-4 text-xs text-slate-700 shadow-inner">
+                    <div class="border-l-4 border-emerald-600 ps-3">
+                        <b class="text-slate-900">@Tr("Méthode A : Avec SQL Server Management Studio (SSMS)", "الطريقة أ: باستخدام برنامج SSMS")</b>
+                        <p class="mt-0.5 text-slate-600">
+                            @Tr("1. Ouvrez SSMS sur le serveur et connectez-vous. 2. Ouvrez le fichier .sql téléchargé (Fichier -> Ouvrir). 3. Cliquez sur \"Exécuter\" (F5). La base [GEMI], toutes les tables, triggers et données sont créées en quelques secondes.",
+                                "1. افتح برنامج SSMS على الخادم وسجل الدخول. 2. افتح ملف .sql المحمّل. 3. انقر على \"تنفيذ\" (F5). سيتم إنشاء قاعدة البيانات [GEMI] وجميع الجداول والبيانات في ثوانٍ.")
+                        </p>
+                    </div>
+                    <div class="border-l-4 border-blue-600 ps-3">
+                        <b class="text-slate-900">@Tr("Méthode B : Déploiement automatique en 1 clic (Script Windows)", "الطريقة ب: النشر التلقائي بنقرة واحدة")</b>
+                        <p class="mt-0.5 text-slate-600">
+                            @Tr("Extrayez le Pack ZIP sur le serveur et double-cliquez sur \"deploy.bat\" (ou exécutez .\\deploy_to_sqlserver.ps1 sous PowerShell). Le script se charge de tout de façon interactive.",
+                                "قم بفك ضغط ملف ZIP على الخادم وانقر مرتين على \"deploy.bat\" (أو شغّل deploy_to_sqlserver.ps1 عبر PowerShell).")
+                        </p>
+                    </div>
+                    <div class="border-l-4 border-slate-600 ps-3">
+                        <b class="text-slate-900">@Tr("Méthode C : En ligne de commande (sqlcmd)", "الطريقة ج: عبر سطر الأوامر (sqlcmd)")</b>
+                        <p class="mt-0.5 font-mono text-[11px] text-slate-600">sqlcmd -S localhost -i GEMI_SQLServer_Full_Snapshot.sql -b</p>
+                    </div>
+                </div>
+            }
+        </div>
+    </section>
+
+    @* 2. Connexion de l'application au serveur *@
+    <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div class="mb-4 flex items-center gap-2 border-b border-slate-100 pb-3">
+            <span class="flex h-6 w-6 items-center justify-center rounded-full bg-slate-800 text-xs font-black text-white">2</span>
+            <div>
+                <h3 class="text-base font-black text-slate-800">@Tr("Connecter l’application au serveur SQL Server", "ربط التطبيق بخادم SQL Server")</h3>
+                <p class="text-xs text-slate-500">
+                    @Tr("Renseignez l’adresse de votre serveur SQL Server pour synchroniser les données entre GEMI et le serveur central.",
+                        "أدخل بيانات خادم SQL Server لمزامنة البيانات بين التطبيق المحلي والخادم المركزي.")
+                </p>
+            </div>
+        </div>
+
+        <form @onsubmit="SaveAsync" class="space-y-6" autocomplete="off">
+            <label class="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                <input type="checkbox" @bind="form.Enabled" class="h-4 w-4 accent-emerald-600" />
+                <span class="text-sm font-bold text-slate-800">@Tr("Activer la synchronisation avec SQL Server", "تفعيل المزامنة مع SQL Server")</span>
+            </label>
+
+            <section class="grid grid-cols-1 gap-4 md:grid-cols-3">
+                @Field(Tr("Serveur", "الخادم"), Tr("Nom ou adresse IP, ex. SRV-SQL01 ou 192.168.1.50", "الاسم أو عنوان IP"),
+                    @<input required dir="ltr" @bind="form.Server" @bind:event="oninput" class="@InputClass" placeholder="SRV-SQL01" />)
+                @Field(Tr("Instance nommée (facultatif)", "المثيل المسمّى (اختياري)"), Tr("ex. SQLEXPRESS — remplace le port", "مثال SQLEXPRESS — يحل محل المنفذ"),
+                    @<input dir="ltr" @bind="form.InstanceName" @bind:event="oninput" class="@InputClass" placeholder="SQLEXPRESS" />)
+                @Field(Tr("Port", "المنفذ"), null,
+                    @<input type="number" dir="ltr" min="1" max="65535" disabled="@(!string.IsNullOrEmpty(form.InstanceName))" @bind="form.Port" class="@($"{InputClass} disabled:bg-slate-100")" />)
+                @Field(Tr("Base de données", "قاعدة البيانات"), null,
+                    @<input required dir="ltr" @bind="form.DatabaseName" class="@InputClass" placeholder="GEMI" />)
+                @Field(Tr("Schéma", "المخطط"), Tr("dbo par défaut", "افتراضياً dbo"),
+                    @<input dir="ltr" @bind="form.SchemaName" class="@InputClass" placeholder="dbo" />)
+                <div></div>
+                @Field(Tr("Identifiant SQL Server", "اسم مستخدم SQL Server"), null,
+                    @<input required dir="ltr" autocomplete="off" @bind="form.Username" class="@InputClass" placeholder="sa" />)
+                @Field(Tr("Mot de passe SQL Server", "كلمة مرور SQL Server"),
+                    hasPassword ? Tr("Enregistré (chiffré). Laissez vide pour le conserver.", "محفوظة (مشفرة). اتركها فارغة للإبقاء عليها.") : Tr("Stocké chiffré sur ce poste", "تُخزن مشفرة على هذا الجهاز"),
+                    @<input type="password" dir="ltr" autocomplete="new-password" @bind="form.Password" @bind:event="oninput" class="@InputClass" placeholder="@(hasPassword ? "••••••••" : "")" />)
+                <div class="flex flex-col justify-center gap-2 text-xs font-bold text-slate-700">
+                    <label class="flex items-center gap-2"><input type="checkbox" @bind="form.Encrypt" class="accent-emerald-600" />@Tr("Chiffrer la connexion (TLS)", "تشفير الاتصال (TLS)")</label>
+                    <label class="flex items-center gap-2"><input type="checkbox" @bind="form.TrustServerCertificate" class="accent-emerald-600" />@Tr("Accepter le certificat du serveur", "قبول شهادة الخادم")</label>
+                </div>
+            </section>
+
+            <section>
+                <h3 class="mb-3 text-sm font-black text-slate-800">@Tr("Direction de la synchronisation", "اتجاه المزامنة")</h3>
+                <div class="grid grid-cols-1 gap-3 md:grid-cols-3" role="radiogroup">
+                    @foreach (var d in Directions)
+                    {
+                        var direction = d;
+                        var active = form.Direction == direction.Id;
+                        <button type="button" @key="direction.Id" role="radio" aria-checked="@(active ? "true" : "false")" @onclick="() => form.Direction = direction.Id"
+                                class="@($"rounded-xl border-2 p-4 text-start transition-all {(active ? "border-emerald-600 bg-emerald-50" : "border-slate-200 hover:border-slate-300")}")">
+                            <span class="flex items-center gap-2 text-sm font-black text-slate-800" dir="ltr"><Icon Name="@direction.Icon" Class="@($"h-4 w-4 {(active ? "text-emerald-600" : "text-slate-400")}")" />@direction.Title</span>
+                            <span class="mt-1 block text-xs text-slate-600">@direction.Text</span>
+                        </button>
+                    }
+                </div>
+            </section>
+
+            <div class="flex flex-wrap gap-3">
+                <button type="submit" disabled="@(busy.Length > 0)" class="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-5 py-2.5 text-sm font-bold text-white shadow-md hover:bg-emerald-800 disabled:opacity-50">
+                    <Icon Name="@(busy == "save" ? "RefreshCw" : "Save")" Class="@($"h-4 w-4 {(busy == "save" ? "animate-spin" : "")}")" />@Tr("Enregistrer les paramètres", "حفظ الإعدادات")
+                </button>
+                <button type="button" @onclick="TestAsync" disabled="@(busy.Length > 0)" class="inline-flex items-center gap-2 rounded-xl border border-slate-300 px-5 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50">
+                    <Icon Name="@(busy == "test" ? "RefreshCw" : "PlugZap")" Class="@($"h-4 w-4 {(busy == "test" ? "animate-spin" : "")}")" />@Tr("Tester la connexion", "اختبار الاتصال")
+                </button>
+            </div>
+        </form>
+    </section>
+
+    @* 3. Synchroniser maintenant *@
+    <section class="rounded-2xl border border-slate-200 bg-slate-50 p-5">
+        <div class="flex flex-wrap items-center justify-between gap-4">
+            <div>
+                <div class="flex items-center gap-2">
+                    <span class="flex h-6 w-6 items-center justify-center rounded-full bg-slate-700 text-xs font-black text-white">3</span>
+                    <h3 class="text-base font-black text-slate-800">@Tr("Synchronisation des données", "مزامنة البيانات")</h3>
+                </div>
+                <p class="mt-1 text-xs text-slate-600">
+                    @if (!string.IsNullOrEmpty(lastAt))
+                    {
+                        @Tr("Dernière synchronisation", "آخر مزامنة")<text> : </text><span dir="ltr">@DateFormat.DateTimeText(lastAt)</span><text> — </text><b class="@(lastStatus == "success" ? "text-emerald-700" : "text-rose-700")">@lastMessage</b>
+                    }
+                    else
+                    {
+                        @Tr("Aucune synchronisation effectuée pour le moment.", "لم تتم أي مزامنة بعد.")
+                    }
+                </p>
+                @if (FormChanged && form.Enabled && !hasPassword)
+                {
+                    <p class="mt-1 text-xs font-bold text-amber-700">@Tr("Enregistrez d’abord les paramètres pour activer la synchronisation.", "احفظ الإعدادات أولاً لتفعيل المزامنة.")</p>
+                }
+            </div>
+            <button type="button" @onclick="SyncAsync" disabled="@(busy.Length > 0 || !hasPassword || !form.Enabled)"
+                    class="inline-flex items-center gap-2 rounded-xl bg-[#0f2744] px-5 py-2.5 text-sm font-bold text-white shadow-md hover:bg-[#13345c] disabled:cursor-not-allowed disabled:opacity-40">
+                <Icon Name="RefreshCw" Class="@($"h-4 w-4 {(busy == "sync" ? "animate-spin" : "")}")" />
+                @(busy == "sync" ? Tr("Synchronisation…", "جاري المزامنة…") : Tr("Synchroniser maintenant", "زامن الآن"))
+            </button>
+        </div>
+
+        @if (runs.Count > 0)
+        {
+            <div class="mt-4 overflow-x-auto">
+                <h4 class="mb-2 flex items-center gap-1.5 text-xs font-black text-slate-600"><Icon Name="History" Class="h-3.5 w-3.5" />@Tr("Historique des synchronisations", "سجل المزامنة")</h4>
+                <table class="w-full text-xs">
+                    <thead>
+                        <tr class="text-start text-slate-500">
+                            <th class="py-1 text-start">@Tr("Date", "التاريخ")</th>
+                            <th class="py-1 text-start">@Tr("Direction", "الاتجاه")</th>
+                            <th class="py-1 text-start">@Tr("Résultat", "النتيجة")</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var r in runs)
+                        {
+                            <tr @key="r.Id" class="border-t border-slate-200">
+                                <td class="py-1.5" dir="ltr">@DateFormat.DateTimeText(r.StartedAt)</td>
+                                <td class="py-1.5" dir="ltr">@(Directions.FirstOrDefault(d => d.Id == r.Direction)?.Title ?? r.Direction)</td>
+                                <td class="@($"py-1.5 font-bold {(r.Status == "success" ? "text-emerald-700" : r.Status == "error" ? "text-rose-700" : "text-slate-600")}")">@RunResult(r)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+</div>
+
+@code {
+    private const string InputClass = "w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100";
+
+    private sealed class Form
+    {
+        public bool Enabled { get; set; }
+        public string Server { get; set; } = "";
+        public int Port { get; set; } = 1433;
+        public string InstanceName { get; set; } = "";
+        public string DatabaseName { get; set; } = "";
+        public string SchemaName { get; set; } = "dbo";
+        public string Username { get; set; } = "";
+        public string Password { get; set; } = "";
+        public bool Encrypt { get; set; } = true;
+        public bool TrustServerCertificate { get; set; } = true;
+        public string Direction { get; set; } = "push";
+
+        public SqlServerSyncInput ToInput() =>
+            new(Enabled, Server, Port, InstanceName, DatabaseName, SchemaName, Username, Password, Encrypt, TrustServerCertificate, Direction);
+    }
+
+    private sealed record DirectionInfo(string Id, string Icon, string Title, string Text);
+
+    private Form form = new();
+    private bool hasPassword, showGuide;
+    private string? lastAt, lastStatus, lastMessage;
+    private IReadOnlyList<SqlServerSyncRunDto> runs = [];
+    private string busy = "";
+    private (string Type, string Text)? message;
+
+    private string Tr(string fr, string ar) => L.Tr(fr, ar);
+
+    private bool FormChanged => form.Password.Length > 0 || !hasPassword;
+
+    private IReadOnlyList<DirectionInfo> Directions =>
+    [
+        new("push", "ArrowRight", "SQLite → SQL Server", Tr("SQL Server devient une copie exacte de cette base (miroir).", "يصبح SQL Server نسخة مطابقة لهذه القاعدة.")),
+        new("pull", "ArrowLeft", "SQL Server → SQLite", Tr("Cette base est remplacée par le contenu de SQL Server.", "تُستبدل هذه القاعدة بمحتوى SQL Server.")),
+        new("both", "ArrowLeftRight", Tr("Dans les deux sens", "في الاتجاهين"), Tr("Les modifications des deux côtés sont fusionnées ; en cas de conflit, la plus récente gagne.", "تُدمج تعديلات الطرفين؛ وعند التعارض يُعتمد التعديل الأحدث.")),
+    ];
+
+    private static RenderFragment Field(string label, string? hint, RenderFragment input) => __builder =>
+    {
+        <label class="block">
+            <span class="mb-1.5 block text-xs font-bold text-slate-600">@label</span>
+            @input
+            @if (!string.IsNullOrEmpty(hint))
+            {
+                <span class="mt-1 block text-[11px] text-slate-400">@hint</span>
+            }
+        </label>
+    };
+
+    private string RunResult(SqlServerSyncRunDto r) => r.Status == "success" && r.Pushed is not null
+        ? $"{r.Pushed} ↑ · {r.Pulled} ↓ · {r.Conflicts} {Tr("conflit(s)", "تعارض")}{(r.Deferred > 0 ? $" · {r.Deferred} {Tr("reporté(s)", "مؤجل")}" : "")}"
+        : r.Error ?? r.Status;
+
+    private Task<T> Api<T>(Func<ISqlServerSyncApi, Task<T>> call) =>
+        Dispatcher.RunAsync(sp => call(sp.GetRequiredService<ISqlServerSyncApi>()));
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            var state = await Api(api => api.GetStateAsync());
+            var c = state.Config;
+            form = new Form
+            {
+                Enabled = c.Enabled, Server = c.Server, Port = c.Port, InstanceName = c.InstanceName, DatabaseName = c.DatabaseName,
+                SchemaName = c.SchemaName, Username = c.Username, Encrypt = c.Encrypt, TrustServerCertificate = c.TrustServerCertificate, Direction = c.Direction,
+            };
+            hasPassword = c.HasPassword;
+            (lastAt, lastStatus, lastMessage) = (c.LastSyncAt, c.LastStatus, c.LastMessage);
+            runs = state.Runs;
+        }
+        catch (Exception ex)
+        {
+            message = ("error", ex.Message);
+        }
+    }
+
+    private async Task RunAsync(string name, Func<Task> work)
+    {
+        busy = name;
+        message = null;
+        try { await work(); }
+        catch (Exception ex) { message = ("error", ex.Message); }
+        finally { busy = ""; }
+    }
+
+    private Task SaveAsync() => RunAsync("save", async () =>
+    {
+        await Api(api => api.SaveConfigAsync(form.ToInput()));
+        message = ("success", Tr("Paramètres SQL Server enregistrés.", "تم حفظ إعدادات SQL Server."));
+        await LoadAsync();
+    });
+
+    private Task TestAsync() => RunAsync("test", async () =>
+    {
+        var info = await Api(api => api.TestConnectionAsync(form.ToInput()));
+        message = ("success", $"{Tr("Connexion réussie", "تم الاتصال بنجاح")} — {info.Database} · {info.Version}");
+    });
+
+    private Task SyncAsync() => RunAsync("sync", async () =>
+    {
+        var chosen = Directions.First(d => d.Id == form.Direction);
+        var warning = form.Direction == "push"
+            ? Tr("Les données de SQL Server seront remplacées par celles de cette base.", "ستُستبدل بيانات SQL Server ببيانات هذه القاعدة.")
+            : Tr("Cette base locale va être modifiée. Une sauvegarde est créée automatiquement avant.", "ستُعدّل هذه القاعدة المحلية، وتُنشأ نسخة احتياطية تلقائياً قبل ذلك.");
+        if (!await Confirm.AskAsync(new ConfirmRequest(Tr("Lancer la synchronisation ?", "بدء المزامنة؟"), $"{chosen.Title}\n{warning}", Tone: "danger", ConfirmLabel: Tr("Synchroniser", "مزامنة")))) return;
+        var result = await Api(api => api.RunNowAsync());
+        message = ("success", $"{Tr("Synchronisation terminée", "اكتملت المزامنة")} : {result.Message}");
+        await LoadAsync();
+    });
+}

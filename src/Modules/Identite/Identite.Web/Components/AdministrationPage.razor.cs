@@ -80,6 +80,7 @@ public partial class AdministrationPage
     private ConnectionConfig? connectionForm;
     private IReadOnlyList<LanAddress> addresses = [];
     private bool listeningOnNetwork;
+    private GEMI.Modules.Identite.Contracts.SqlServerSyncConfigDto? sqlServer;
     private bool savingConnection;
 
     private string Tr(string fr, string ar) => L.IsAr ? ar : fr;
@@ -136,7 +137,7 @@ public partial class AdministrationPage
     private async Task LoadTabAsync()
     {
         if (activeTab == "audit") await LoadAuditLogsAsync(auditSearch);
-        if (activeTab == "connection" && IsAdmin) LoadConnection();
+        if (activeTab == "connection" && IsAdmin) await LoadConnectionAsync();
     }
 
     private async Task LoadAuditLogsAsync(string query)
@@ -321,12 +322,24 @@ public partial class AdministrationPage
 
     // ------------------------------------------------------------------ connexion & réseau
 
-    private void LoadConnection()
+    private async Task LoadConnectionAsync()
     {
         var current = ConnectionSettings.Current(Configuration, HostEnvironment);
-        connectionForm = new ConnectionConfig { Mode = current.Mode, Port = current.Port, ServerAddress = current.ServerAddress };
+        connectionForm = new ConnectionConfig
+        {
+            Mode = current.Mode, Port = current.Port, ServerAddress = current.ServerAddress, SyncIntervalMinutes = current.SyncIntervalMinutes,
+        };
         addresses = ConnectionSettings.LanAddresses();
         listeningOnNetwork = ConnectionSettings.ListeningOnNetwork(Configuration);
+        // État SQL Server affiché pour le mode « Synchronisé avec SQL Server » (ex-réponse sqlserver de /api/settings/connection).
+        try
+        {
+            sqlServer = (await Dispatcher.RunAsync(sp => sp.GetRequiredService<GEMI.Modules.Identite.Contracts.ISqlServerSyncApi>().GetStateAsync())).Config;
+        }
+        catch (Exception)
+        {
+            sqlServer = null;
+        }
     }
 
     private async Task SaveConnection()
@@ -335,10 +348,10 @@ public partial class AdministrationPage
         savingConnection = true;
         try
         {
-            await Dispatcher.SendAsync(new SaveConnectionModeCommand(connectionForm.Mode, connectionForm.Port, connectionForm.ServerAddress));
+            await Dispatcher.SendAsync(new SaveConnectionModeCommand(connectionForm.Mode, connectionForm.Port, connectionForm.ServerAddress, connectionForm.SyncIntervalMinutes));
             Notify("success", Tr("Mode enregistré. Fermez GEMI puis relancez-le avec le raccourci GEMI pour l’appliquer.",
                 "تم حفظ النمط. أغلق GEMI ثم أعد تشغيله من الاختصار لتطبيقه."));
-            LoadConnection();
+            await LoadConnectionAsync();
         }
         catch (BusinessRuleException ex)
         {

@@ -1,5 +1,33 @@
 # Déploiement de LOGECI / GEMI sur le serveur hors ligne
 
+## 0. Installateur Windows (recommandé)
+
+Sur le poste de développement, avec [Inno Setup 6](https://jrsoftware.org/isinfo.php) installé (gratuit, une seule fois) :
+
+```
+deploy\construire-installateur.cmd        (double-clic)
+```
+
+Produit `publish\GEMI-Setup-<version>.exe` (publication autonome sans données, runtime .NET inclus). Journal : `deploy\construire-installateur.log`.
+
+L'installateur demande le rôle du PC :
+
+- **PC administrateur** : GEMI dans `C:\Program Files\GEMI`, données dans `C:\ProgramData\GEMI` (`data\gemi.db`, `data\connection.json`, `backups\`),
+  base créée au premier démarrage, démarrage avec Windows (tâche planifiée « GEMI »), pare-feu ouvert sur le port choisi
+  (37700 par défaut, réseaux privés et de domaine), raccourci « GEMI » vers `http://localhost:37700`.
+  À la fin, l'installateur vérifie que GEMI répond. Première utilisation : compte `admin` sans mot de passe, à définir aussitôt,
+  puis créer les comptes des utilisateurs.
+- **Poste utilisateur** : saisir l'adresse IP ou le nom du PC administrateur et le port. L'installation n'a lieu que si
+  GEMI y répond. Seul un raccourci vers `http://<PC administrateur>:37700` est créé, sans base ni application.
+
+Réinstallation : la base et les sauvegardes sont **conservées** par défaut ; « Tout supprimer » demande deux confirmations.
+Désinstallation : arrêt de GEMI, retrait de la tâche planifiée et de la règle de pare-feu ; les données sont conservées
+sauf si vous confirmez deux fois leur suppression.
+
+Passage d'une copie du zip à l'installateur : arrêter l'ancienne copie (`arreter.cmd`, puis `desinstaller-demarrage-auto.cmd`
+en administrateur), installer, arrêter la tâche « GEMI » (`schtasks /End /TN GEMI`), copier l'ancien dossier `data\`
+dans `C:\ProgramData\GEMI\data\`, puis relancer la tâche (`schtasks /Run /TN GEMI`).
+
 ## 1. Sur le poste de développement
 
 ```

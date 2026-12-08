@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Sockets;
 using GEMI.SharedKernel.Persistence;
 using GEMI.Web.ExceptionHandlers;
+using GEMI.Web.Health;
 using GEMI.Web.Modules;
 using GEMI.Web.Security;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -175,6 +176,8 @@ app.UseMiddleware<RequestContextMiddleware>();
 app.MapBlazorHub();
 // Identifie cette application (détection d'une instance déjà lancée sur le même port).
 app.MapGet("/api/gemi-host", () => "GEMI-MVC").AllowAnonymous();
+// Point de santé public (écran de connexion, installateur, postes utilisateurs) : même JSON que Next.js.
+app.MapOrganizationProfile();
 app.MapControllers();
 app.MapControllerRoute("areas", "{area:exists}/{controller=Home}/{action=Index}/{id?}");
 app.MapControllerRoute("default", "{controller=Home}/{action=Index}/{id?}");

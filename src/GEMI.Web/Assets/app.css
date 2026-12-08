@@ -1996,6 +1996,38 @@ a:focus-visible {
   text-decoration: underline;
 }
 
+/* Écran « GEMI indisponible » (ex-ServerAvailability.jsx) : site.js ajoute gemi-offline après
+   2 vérifications échouées ; Blazor ajoute ses classes components-reconnect-* pendant une coupure. */
+.gemi-unavailable {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  align-items: center;
+  justify-content: center;
+  padding: 1.25rem;
+  background: rgb(2 6 23 / 0.75);
+}
+
+.gemi-unavailable.gemi-offline,
+.gemi-unavailable.components-reconnect-show,
+.gemi-unavailable.components-reconnect-retrying,
+.gemi-unavailable.components-reconnect-failed,
+.gemi-unavailable.components-reconnect-paused,
+.gemi-unavailable.components-reconnect-resume-failed,
+.gemi-unavailable.components-reconnect-rejected {
+  display: flex;
+}
+
+.gemi-unavailable .gemi-unavailable-remote,
+.gemi-unavailable[data-remote="true"] .gemi-unavailable-local {
+  display: none;
+}
+
+.gemi-unavailable[data-remote="true"] .gemi-unavailable-remote {
+  display: block;
+}
+
 /* Champs des fenêtres de la page Consommables (ex-<style jsx global> .input de app/consumables/page.jsx). */
 .consumables-page .input {
   width: 100%;

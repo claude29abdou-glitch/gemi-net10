@@ -140,6 +140,44 @@ document.addEventListener('keydown', (event) => {
   if (event.key === 'Enter' && event.target.closest?.('[data-enter-no-submit]')) event.preventDefault();
 }, true);
 
+// Écran « GEMI indisponible » (ex-components/ServerAvailability.jsx) : /api/organization-profile
+// est vérifié toutes les 10 s (5 s d'attente au plus). Toute réponse HTTP, même une erreur, veut dire
+// que GEMI répond ; après 2 échecs de suite l'écran s'affiche, et il disparaît dès que GEMI répond.
+(() => {
+  const overlay = document.getElementById('components-reconnect-modal');
+  if (!overlay) return;
+  const host = window.location.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  overlay.dataset.remote = String(!['localhost', '127.0.0.1', '::1'].includes(host));
+
+  // États Blazor après lesquels le circuit est perdu : on recharge la page quand GEMI répond de nouveau.
+  const lostCircuit = ['components-reconnect-failed', 'components-reconnect-resume-failed', 'components-reconnect-rejected'];
+  let failures = 0;
+
+  const check = async () => {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 5000);
+    try {
+      await fetch('/api/organization-profile', { cache: 'no-store', signal: controller.signal });
+      failures = 0;
+      overlay.classList.remove('gemi-offline');
+      if (lostCircuit.some((name) => overlay.classList.contains(name))) window.location.reload();
+    } catch {
+      failures += 1;
+      if (failures >= 2) overlay.classList.add('gemi-offline');
+    } finally {
+      clearTimeout(timeout);
+    }
+  };
+
+  // Serveur redémarré (circuit refusé) : même comportement que l'écran Blazor par défaut.
+  overlay.addEventListener('components-reconnect-state-changed', (event) => {
+    if (event.detail?.state === 'rejected') check();
+  });
+
+  check();
+  setInterval(check, 10000);
+})();
+
 // Démarrage de Blazor avec reconnexion patiente (réseau local parfois instable).
 if (window.Blazor && typeof window.Blazor.start === 'function') {
   window.Blazor.start({

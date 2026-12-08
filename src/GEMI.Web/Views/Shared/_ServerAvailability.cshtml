@@ -1,0 +1,24 @@
+@* Écran « GEMI indisponible » (ex-components/ServerAvailability.jsx).
+   Affiché par site.js après 2 échecs de /api/organization-profile (vérifié toutes les 10 s),
+   et par Blazor pendant une coupure du circuit : l'id components-reconnect-modal remplace
+   l'écran de reconnexion anglais de Blazor. *@
+<div id="components-reconnect-modal" class="gemi-unavailable no-print" role="alertdialog" aria-modal="true" aria-labelledby="gemi-offline-title">
+    <div class="w-full max-w-lg rounded-2xl bg-white p-8 text-center shadow-2xl">
+        <div class="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-rose-100 text-rose-700">
+            @Html.Icon("WifiOff", "h-7 w-7")
+        </div>
+        <h2 id="gemi-offline-title" class="mt-4 text-xl font-black text-slate-900">
+            @L.Tr("GEMI est actuellement indisponible", "تطبيق GEMI غير متاح حاليًا")
+        </h2>
+        <p class="gemi-unavailable-remote mt-3 text-sm font-semibold leading-7 text-slate-700">
+            @L.Tr("Le PC administrateur ne répond pas. Allumez-le et démarrez GEMI dessus, puis vérifiez la connexion réseau.",
+                  "جهاز الأدمن لا يستجيب. شغّل جهاز الأدمن وافتح تطبيق GEMI عليه، ثم تحقق من اتصال الشبكة.")
+        </p>
+        <p class="gemi-unavailable-local mt-3 text-sm font-semibold leading-7 text-slate-700">
+            @L.Tr("L’application ne répond plus sur ce PC. Relancez GEMI.", "التطبيق لا يستجيب على هذا الجهاز. شغّل GEMI من جديد.")
+        </p>
+        <p class="mt-4 text-xs font-medium text-slate-500">
+            @L.Tr("La connexion sera vérifiée automatiquement.", "سيُعاد التحقق من الاتصال تلقائيًا.")
+        </p>
+    </div>
+</div>

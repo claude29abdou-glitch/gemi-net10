@@ -58,8 +58,8 @@ internal sealed class DocumentsOrganisationProvider(IDbSession db) : IOrganisati
             var payload = snapshot.ToJsonString(SnapshotJson.Options);
             if (payload == document.PayloadJson) continue;
             await db.ExecuteAsync("""
-                UPDATE accounting_document_snapshots SET payload_json = @payload WHERE document_id = @Id;
-                IF @@ROWCOUNT = 0 INSERT INTO accounting_document_snapshots (document_id, payload_json) VALUES (@Id, @payload);
+                INSERT INTO accounting_document_snapshots (document_id, payload_json) VALUES (@Id, @payload)
+                ON CONFLICT(document_id) DO UPDATE SET payload_json = excluded.payload_json;
                 """, new { document.Id, payload });
         }
     }

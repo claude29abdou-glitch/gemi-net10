@@ -286,7 +286,7 @@ public sealed partial class DatabaseAdministration(
         }
     }
 
-    private static async Task VerifyCandidateAsync(string path)
+    internal static async Task VerifyCandidateAsync(string path)
     {
         var header = new byte[16];
         await using (var stream = File.OpenRead(path))

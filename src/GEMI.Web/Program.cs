@@ -37,6 +37,14 @@ var builder = WebApplication.CreateBuilder(publishedLayout
     ? new WebApplicationOptions { Args = args, ContentRootPath = baseDir, WebRootPath = Path.Combine(baseDir, "wwwroot") }
     : new WebApplicationOptions { Args = args });
 
+// Outils d'exploitation sans démarrer le serveur : « GEMI.exe --backup » et « GEMI.exe --restore fichier.db ».
+if (GEMI.Web.Maintenance.CommandLineTools.Handles(args))
+{
+    LogStartup($"Ligne de commande : {string.Join(' ', args)}");
+    Environment.ExitCode = await GEMI.Web.Maintenance.CommandLineTools.RunAsync(args, builder.Configuration, builder.Environment, PortInUse, IsGemiAsync);
+    return;
+}
+
 var configuredUrls = builder.Configuration["Urls"];
 if (!string.IsNullOrWhiteSpace(configuredUrls) && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("ASPNETCORE_URLS")))
 {

@@ -55,6 +55,23 @@ Toujours lancer GEMI par `demarrer.cmd` (ou la tâche de démarrage automatique)
 ces scripts désactivent la protection W^X de .NET, incompatible avec certains antivirus et pilotes de sécurité
 (sinon GEMI s'arrête aussitôt avec l'erreur 0xc0000005 dans coreclr.dll). En cas de souci : `diagnostic.cmd`.
 
+## 2 bis. Sauvegarde et restauration
+
+Dans le dossier de GEMI (`C:\Program Files\GEMI` avec l'installateur) :
+
+- `sauvegarder.cmd` : sauvegarde cohérente et contrôlée de la base, possible même quand GEMI est ouvert
+  (`GEMI.exe --backup`). Elle va dans le dossier choisi dans Administration, sinon dans `backups\` à côté de la base.
+- `installer-sauvegarde-quotidienne.cmd` (en administrateur) : tâche planifiée « GEMI-Sauvegarde » chaque jour
+  à 18:00 (`installer-sauvegarde-quotidienne.cmd 20:30` pour une autre heure), en plus de la sauvegarde automatique de GEMI.
+  La désinstallation retire aussi cette tâche.
+- `restaurer.cmd chemin\sauvegarde.db` (ou glisser le fichier `.db` sur le script, en administrateur) : GEMI doit être
+  arrêté (`arreter.cmd`, ou `schtasks /End /TN GEMI` avec l'installateur). La sauvegarde est vérifiée avant d'être
+  utilisée ; une copie de sécurité de la base actuelle (`logeci-before-restore-…`) et un fichier de retour arrière
+  (`gemi.db.before-restore-…`) sont gardés. Relancer ensuite GEMI (`schtasks /Run /TN GEMI`).
+
+Si GEMI ne répond plus, chaque page affiche « GEMI est actuellement indisponible » et se rétablit seule
+quand GEMI répond de nouveau.
+
 ## 3. Mise à jour
 
 1. `arreter.cmd` sur le serveur, puis sauvegarder le dossier `data\`.

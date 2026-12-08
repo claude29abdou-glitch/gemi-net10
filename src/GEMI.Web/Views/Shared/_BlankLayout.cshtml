@@ -11,6 +11,7 @@
 </head>
 <body class="text-slate-900 antialiased min-h-screen" dir="@L.Direction">
     @RenderBody()
+    <partial name="_ServerAvailability" />
     <script src="/js/site.js" asp-append-version="true"></script>
     @await RenderSectionAsync("Scripts", required: false)
 </body>

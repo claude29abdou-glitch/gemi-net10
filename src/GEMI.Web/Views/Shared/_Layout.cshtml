@@ -29,6 +29,7 @@
         @L.Tr("Connexion au serveur interrompue.", "انقطع الاتصال بالخادم.")
         <a href="" class="reload">@L.Tr("Recharger", "إعادة التحميل")</a>
     </div>
+    <partial name="_ServerAvailability" />
     <script src="/_framework/blazor.server.js" autostart="false"></script>
     <script src="/js/site.js" asp-append-version="true"></script>
     @await RenderSectionAsync("Scripts", required: false)

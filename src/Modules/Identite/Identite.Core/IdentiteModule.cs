@@ -28,6 +28,7 @@ public sealed class IdentiteModule : IModule
         services.AddScoped<Synchronisation.SqlServerSyncRunner>();
         services.AddScoped<ISqlServerSyncApi, Synchronisation.SqlServerSyncApi>();
         services.AddHostedService<Synchronisation.AutoSyncService>();
+        services.AddScoped<ISqlServerMigrationApi, MigrationSqlServer.SqlServerMigrationApi>();
         services.AddHandlersFrom(typeof(IdentiteModule).Assembly);
     }
 }

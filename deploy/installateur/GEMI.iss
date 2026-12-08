@@ -368,6 +368,8 @@ begin
     if RemoveDataOnUninstall then Params := Params + ' -RemoveData -DataRoot "' + DataRoot('') + '"';
     PowerShell(Params, ExitCode);
     RunHidden(ExpandConstant('{sys}\schtasks.exe'), '/Delete /TN "{#TaskName}" /F');
+    { Sauvegarde quotidienne éventuelle (deploy\serveur\installer-sauvegarde-quotidienne.cmd). }
+    RunHidden(ExpandConstant('{sys}\schtasks.exe'), '/Delete /TN "{#TaskName}-Sauvegarde" /F');
     RunHidden(ExpandConstant('{sys}\netsh.exe'), 'advfirewall firewall delete rule name="{#FirewallRule}"');
   end;
 end;

@@ -1545,6 +1545,37 @@ a:focus-visible {
 .c11-visa { margin-top: 6mm; }
 .c11-printer-note { color: #475569; }
 
+/* Retouches d'après les exemplaires scannés (2026-12-09) */
+.c11-side-meta .c11-meta-row { position: relative; min-height: 6.2mm; padding: 0.8mm 2mm; border-top: 0.75px solid currentColor; text-align: right; line-height: 1.5; font-size: 7pt; }
+.c11-side-meta .c11-meta-row:first-child { border-top: 0; }
+.c11-side-meta .c11-count { height: auto; padding-top: 2.5mm; }
+.c11-side-meta .c11-meta-title { text-align: center; font-weight: 700; }
+.c11-side-meta .c11-meta-title b { display: block; font-weight: 700; }
+.c11-side-meta .c11-two-cols { display: grid; grid-template-columns: 1fr 1fr; padding: 0; min-height: 6.2mm; }
+.c11-side-meta .c11-two-cols > span { position: relative; padding: 0.8mm 1.5mm; text-align: center; }
+.c11-side-meta .c11-meta-labels > span { font-weight: 700; }
+.c11-num-start { right: auto; left: 0.6mm; direction: rtl; }
+.c11-form-mark { position: absolute; top: 0.3mm; left: 1.5mm; font: 700 11pt Arial, sans-serif; letter-spacing: 1px; }
+.c11-party-cell { padding-top: 0 !important; }
+.c11-party-cell > b { margin: 0 -2mm 2mm; padding: 1.6mm 2mm 1.4mm; border-bottom: 0.75px solid currentColor; font-size: 8pt; }
+.c11-title-cell { font-size: 8.4pt; }
+.c11-title-cell strong { font-size: 13pt; }
+.c11-lines-table th { font-size: 7.2pt; }
+.c11-lines-table td { font-size: 6.6pt; }
+.c11-lines-extended th { font-size: 6.6pt; }
+.c11-vertical .c11-th-text { display: inline-block; writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; line-height: 1.1; }
+.c11-footer-table,
+.c11-footer-table td { height: 46mm; }
+.c11-footer-table td { font-size: 7pt; line-height: 1.55; }
+.c11-footer-table p { font-size: 7.2pt; }
+.c11-footer-table p.c11-center-text { text-align: center; font-size: 7.8pt; margin-top: 2mm; }
+.c11-signature { margin-top: 2mm; line-height: 1.75; }
+.c11-transfer-reference > strong,
+.c11-control-footer td > strong { display: block; margin: -3mm -1.6mm 1.5mm; padding: 1.3mm 1.6mm; min-height: 0; border-bottom: 0.75px solid currentColor; font-size: 8pt; }
+.c11-control-footer td > strong { margin-inline: -1mm; }
+.c11-page-corner { color: inherit; background: currentColor; left: 4mm; bottom: 4mm; width: 17mm; height: 14mm; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+.c11-page-corner span { color: #fff; left: 2.5mm; bottom: 1mm; font-size: 12pt; }
+
 @page {
   size: A4 landscape;
   margin: 5mm;

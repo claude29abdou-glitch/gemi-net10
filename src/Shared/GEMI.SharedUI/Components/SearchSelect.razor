@@ -1,0 +1,217 @@
+@* Liste déroulante avec recherche (même présentation que UnitPicker). Si AddAsync est fourni, une ligne « + Ajouter »
+   apparaît quand le texte cherché ne correspond à aucun choix : la valeur est créée puis sélectionnée. *@
+@using System.Globalization
+@using Microsoft.JSInterop
+@inject IJSRuntime JS
+
+<div class="relative @Class" dir="@(IsAr ? "rtl" : "ltr")">
+    <button @ref="buttonRef" type="button" disabled="@Disabled" @onclick="ToggleAsync" aria-haspopup="listbox" aria-expanded="@(open ? "true" : "false")"
+            class="flex w-full items-center gap-2 rounded-xl border border-slate-300 bg-white px-3 py-2 text-start text-xs font-semibold text-slate-800 outline-none transition hover:border-slate-400 focus:border-teal-500 focus:ring-2 focus:ring-teal-500/15 disabled:cursor-not-allowed disabled:bg-slate-100 @ButtonClass">
+        <span class="@($"min-w-0 flex-1 truncate {(SelectedLabel.Length > 0 ? "" : "text-slate-400")}")">
+            @(SelectedLabel.Length > 0 ? SelectedLabel : Placeholder)
+        </span>
+        @if (!string.IsNullOrEmpty(Selected?.Hint))
+        {
+            <span class="hidden shrink-0 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[9px] text-slate-500 sm:inline" dir="ltr">@Selected.Hint</span>
+        }
+        <Icon Name="ChevronDown" Class="@($"h-4 w-4 shrink-0 text-slate-400 transition {(open ? "rotate-180" : "")}")" />
+    </button>
+
+    @if (open && anchor is not null)
+    {
+        var openAbove = anchor.ViewportHeight - anchor.Bottom < 300 && anchor.Top > 300;
+        var width = Math.Min(Math.Max(anchor.Width, 280), anchor.ViewportWidth - 16);
+        var left = Math.Max(8, Math.Min(anchor.Left, anchor.ViewportWidth - width - 8));
+        var vertical = openAbove
+            ? $"bottom:{(anchor.ViewportHeight - anchor.Top + 6).ToString(CultureInfo.InvariantCulture)}px"
+            : $"top:{(anchor.Bottom + 6).ToString(CultureInfo.InvariantCulture)}px";
+        var visible = VisibleOptions();
+        var canAdd = CanAdd();
+        <div class="fixed inset-0 z-[9999]" @onclick="Close"></div>
+        <div dir="@(IsAr ? "rtl" : "ltr")" role="listbox" class="fixed z-[10000] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+             style="@($"left:{left.ToString(CultureInfo.InvariantCulture)}px;width:{width.ToString(CultureInfo.InvariantCulture)}px;{vertical}")">
+            <div class="border-b border-slate-100 bg-slate-50 p-2">
+                <div class="relative">
+                    <Icon Name="Search" Class="absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                    <input @ref="searchRef" type="search" @oninput="OnQuery" @onkeydown="OnKeyAsync"
+                           placeholder="@SearchPlaceholder" data-enter-no-submit autocomplete="off"
+                           class="w-full rounded-xl border border-slate-300 bg-white py-2 pe-3 ps-9 text-xs font-semibold outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-500/15" />
+                </div>
+            </div>
+            <div class="max-h-72 overflow-y-auto p-1.5">
+                @if (canAdd)
+                {
+                    <button type="button" @onclick="AddAsyncInternal" disabled="@adding"
+                            class="@($"mb-1 flex w-full items-center gap-2 rounded-xl border border-dashed border-teal-300 px-3 py-2 text-start text-xs font-black text-teal-800 {(highlight == -1 ? "bg-teal-100" : "bg-teal-50 hover:bg-teal-100")}")">
+                        <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-teal-700 text-white"><Icon Name="Plus" Class="h-3.5 w-3.5" /></span>
+                        <span class="min-w-0 flex-1 truncate">@AddLabel « @query.Trim() »</span>
+                    </button>
+                }
+                @if (AllowEmpty && query.Trim().Length == 0)
+                {
+                    <button type="button" @onclick='() => ChooseAsync("")'
+                            class="@($"flex w-full items-center gap-2 rounded-xl px-3 py-2 text-start text-xs {(string.IsNullOrEmpty(Value) ? "bg-teal-50 text-teal-800" : "text-slate-500 hover:bg-slate-50")}")">
+                        <span class="flex-1">@EmptyLabel</span>
+                    </button>
+                }
+                @if (visible.Count == 0 && !canAdd)
+                {
+                    <p class="px-3 py-5 text-center text-xs text-slate-400">@NoResultLabel</p>
+                }
+                @for (var i = 0; i < visible.Count; i++)
+                {
+                    var option = visible[i];
+                    var index = i;
+                    <button @key="option.Value" type="button" @onclick="() => ChooseAsync(option.Value)"
+                            class="@($"flex w-full items-center gap-2 rounded-xl px-3 py-2 text-start text-xs transition {(Value == option.Value ? "bg-teal-50 font-black text-teal-900" : index == highlight ? "bg-slate-100 text-slate-800" : "text-slate-700 hover:bg-slate-50")}")">
+                        <span class="min-w-0 flex-1 truncate">@option.Label</span>
+                        @if (!string.IsNullOrEmpty(option.Hint))
+                        {
+                            <span class="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[9px] text-slate-500" dir="ltr">@option.Hint</span>
+                        }
+                        @if (Value == option.Value)
+                        {
+                            <Icon Name="Check" Class="h-4 w-4 shrink-0 text-teal-700" />
+                        }
+                    </button>
+                }
+                @if (truncated)
+                {
+                    <p class="px-3 py-1.5 text-center text-[10px] text-slate-400">@MoreLabel</p>
+                }
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private const int MaxShown = 80;
+
+    [Parameter] public IReadOnlyList<ChoiceOption> Options { get; set; } = [];
+    [Parameter] public string? Value { get; set; }
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+    /// <summary>Crée la valeur saisie (ex. nouvelle marque) et rend la valeur à sélectionner ; null = rien n'est créé.</summary>
+    [Parameter] public Func<string, Task<string?>>? AddAsync { get; set; }
+    [Parameter] public bool IsAr { get; set; }
+    [Parameter] public string Placeholder { get; set; } = "—";
+    [Parameter] public string SearchPlaceholder { get; set; } = "Rechercher…";
+    [Parameter] public string EmptyLabel { get; set; } = "—";
+    [Parameter] public string AddLabel { get; set; } = "Ajouter";
+    [Parameter] public string NoResultLabel { get; set; } = "Aucun résultat";
+    [Parameter] public bool AllowEmpty { get; set; } = true;
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public string? Class { get; set; }
+    [Parameter] public string? ButtonClass { get; set; }
+
+    private ElementReference buttonRef;
+    private ElementReference searchRef;
+    private bool open;
+    private bool focusSearch;
+    private bool adding;
+    private bool truncated;
+    private int highlight;
+    private string query = string.Empty;
+    private PickerAnchor? anchor;
+
+    private string MoreLabel => IsAr ? "اكتب للبحث في باقي العناصر…" : "Tapez pour chercher parmi les autres choix…";
+    private ChoiceOption? Selected => Options.FirstOrDefault(o => o.Value == Value);
+    // Une valeur libre (marque saisie avant la liste) reste affichée telle quelle.
+    private string SelectedLabel => Selected?.Label ?? Value ?? string.Empty;
+
+    private static string Fold(string? text) =>
+        new string((text ?? string.Empty).Normalize(System.Text.NormalizationForm.FormD)
+            .Where(c => CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark).ToArray()).ToLowerInvariant().Trim();
+
+    private List<ChoiceOption> VisibleOptions()
+    {
+        var terms = Fold(query).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        var matches = terms.Length == 0
+            ? Options
+            : Options.Where(o => { var haystack = Fold($"{o.Label} {o.Hint} {o.Search}"); return terms.All(haystack.Contains); }).ToList();
+        truncated = matches.Count > MaxShown;
+        return matches.Take(MaxShown).ToList();
+    }
+
+    private bool CanAdd()
+    {
+        var typed = query.Trim();
+        return AddAsync is not null && typed.Length > 0 && !Options.Any(o => Fold(o.Label) == Fold(typed));
+    }
+
+    private void OnQuery(ChangeEventArgs e)
+    {
+        query = e.Value?.ToString() ?? string.Empty;
+        highlight = CanAdd() && VisibleOptions().Count == 0 ? -1 : 0;
+    }
+
+    private async Task ToggleAsync()
+    {
+        if (open)
+        {
+            Close();
+            return;
+        }
+        anchor = await JS.InvokeAsync<PickerAnchor>("gemi.anchorRect", buttonRef);
+        open = true;
+        highlight = 0;
+        focusSearch = true;
+    }
+
+    private void Close()
+    {
+        open = false;
+        query = string.Empty;
+    }
+
+    private async Task ChooseAsync(string value)
+    {
+        Close();
+        await ValueChanged.InvokeAsync(value);
+    }
+
+    private async Task AddAsyncInternal()
+    {
+        if (AddAsync is null || adding) return;
+        adding = true;
+        try
+        {
+            var created = await AddAsync(query.Trim());
+            if (created is not null) await ChooseAsync(created);
+        }
+        finally
+        {
+            adding = false;
+        }
+    }
+
+    private async Task OnKeyAsync(KeyboardEventArgs e)
+    {
+        var visible = VisibleOptions();
+        switch (e.Key)
+        {
+            case "Escape":
+                Close();
+                break;
+            case "ArrowDown":
+                highlight = Math.Min(highlight + 1, visible.Count - 1);
+                break;
+            case "ArrowUp":
+                highlight = Math.Max(highlight - 1, CanAdd() ? -1 : 0);
+                break;
+            case "Enter":
+                if (highlight == -1 && CanAdd()) await AddAsyncInternal();
+                else if (highlight >= 0 && highlight < visible.Count) await ChooseAsync(visible[highlight].Value);
+                else if (CanAdd()) await AddAsyncInternal();
+                break;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (focusSearch && open)
+        {
+            focusSearch = false;
+            await searchRef.FocusAsync();
+        }
+    }
+}

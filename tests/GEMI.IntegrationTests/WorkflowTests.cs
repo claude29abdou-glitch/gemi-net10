@@ -51,6 +51,12 @@ public sealed class WorkflowTests
         Assert.Equal($"C11 01/{year}", await NextAsync("C11", year));
         await InsertAsync("doc-n3", "C11", $"C11 01/{year}");
         Assert.Equal($"C11 02/{year}", await NextAsync("C11", year));
+        // C11 : le numéro suit le dernier utilisé, les trous ne sont pas repris.
+        await InsertAsync("doc-n4", "C11", $"C11 05/{year}");
+        Assert.Equal($"C11 06/{year}", await NextAsync("C11", year));
+        // Les C12 continuent de reprendre le premier numéro libre.
+        await InsertAsync("doc-n5", "C12", $"C12 07/{year}");
+        Assert.Equal($"C12 03/{year}", await NextAsync("C12", year));
     }
 
     [Fact]

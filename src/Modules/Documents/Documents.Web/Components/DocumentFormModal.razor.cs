@@ -149,7 +149,8 @@ public partial class DocumentFormModal
     private void OnTypeChanged(ChangeEventArgs e)
     {
         form.Type = e.Value?.ToString() ?? "C12";
-        if (form.Type is "C11" or "C12") form.Number = "";
+        // Le numéro proposé pour un type (ex. « C12 03/2026 ») ne doit pas rester sur un autre type (C7).
+        form.Number = "";
         numberTouched = false;
         numberCheck = null;
         ScheduleNumberCheck();

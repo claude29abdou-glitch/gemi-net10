@@ -10,7 +10,14 @@
         <div class="sticky top-0 z-20 flex items-center justify-between gap-4 border-b border-slate-200 bg-white/95 px-6 py-3 backdrop-blur-xl">
             <div>
                 <div class="mb-1 flex items-center gap-2">
-                    <span class="rounded-full bg-teal-100 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-teal-800">@L.T("documents.c12Steps")</span>
+                    @if (form.Type == "C12")
+                    {
+                        <span class="rounded-full bg-teal-100 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-teal-800">@L.T("documents.c12Steps")</span>
+                    }
+                    else
+                    {
+                        <span class="rounded-full bg-teal-100 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-teal-800">@form.Type</span>
+                    }
                     @if (c12CategoryLabel.Length > 0)
                     {
                         <span class="rounded-full bg-amber-100 px-2.5 py-1 text-[10px] font-bold text-amber-800">@c12CategoryLabel</span>
@@ -787,9 +794,9 @@
                                     </div>
                                     <div class="shrink-0">
                                         <button type="button" @onclick="() => AddEquipment(item.Id)" @onclick:stopPropagation="true"
-                                                class="px-3 py-1.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold transition-all shadow-2xs flex items-center gap-1">
-                                            <Icon Name="Plus" Class="h-3.5 w-3.5" />
-                                            <span>@L.T("documents.addToDocument")</span>
+                                                title="@L.T("documents.addToDocument")" aria-label="@L.T("documents.addToDocument")"
+                                                class="h-8 w-8 rounded-lg bg-teal-700 hover:bg-teal-800 text-white transition-all shadow-2xs flex items-center justify-center">
+                                            <Icon Name="Plus" Class="h-4 w-4" />
                                         </button>
                                     </div>
                                 </div>
@@ -825,7 +832,6 @@
                                 <div @key="item.Id" class="px-3 py-2 flex items-center justify-between gap-3 hover:bg-slate-50">
                                     <div class="min-w-0 flex-1">
                                         <span class="block text-sm font-bold text-slate-900 truncate">@item.Designation</span>
-                                        <span class="block font-mono text-[11px] text-slate-500" dir="ltr">@item.Code</span>
                                         <span class="block text-[11px] text-slate-600 mt-0.5">
                                             @(form.MovementKind == "restitution" ? L.T("documents.remainingAllocation") : L.T("documents.availableStock")): @DocumentView.Num(max) @UnitOfMeasure(item)
                                         </span>
@@ -845,9 +851,9 @@
                                         else
                                         {
                                             <button type="button" @onclick="() => AddConsumable(item.Id)"
-                                                    class="px-3 py-1.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold transition-all shadow-2xs flex items-center gap-1">
-                                                <Icon Name="Plus" Class="h-3.5 w-3.5" />
-                                                <span>@L.T("documents.addToDocument")</span>
+                                                    title="@L.T("documents.addToDocument")" aria-label="@L.T("documents.addToDocument")"
+                                                    class="h-8 w-8 rounded-lg bg-teal-700 hover:bg-teal-800 text-white transition-all shadow-2xs flex items-center justify-center">
+                                                <Icon Name="Plus" Class="h-4 w-4" />
                                             </button>
                                         }
                                     </div>

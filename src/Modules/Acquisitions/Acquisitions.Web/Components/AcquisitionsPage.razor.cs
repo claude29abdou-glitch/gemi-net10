@@ -197,10 +197,17 @@ public partial class AcquisitionsPage
     /// <summary>Impression du bon de sortie : matériel reçu puis accessoires / consommables.</summary>
     private async Task PrintExitVoucherAsync(AcquisitionOrderRow order)
     {
+        // Les articles sans N° de série de même désignation (même marque et modèle) sont regroupés sur une ligne avec leur quantité.
         var rows = order.ReceivedEquipment
-            .Select(item => (IReadOnlyDictionary<string, string?>)new Dictionary<string, string?>
+            .GroupBy(item => string.IsNullOrWhiteSpace(item.SerialNumber)
+                ? $"~|{(item.Designation ?? "").Trim().ToUpperInvariant()}|{(item.Brand ?? "").Trim().ToUpperInvariant()}|{(item.Model ?? "").Trim().ToUpperInvariant()}"
+                : $"#|{item.Id}")
+            .Select(group => (IReadOnlyDictionary<string, string?>)new Dictionary<string, string?>
             {
-                ["designation"] = item.Designation, ["inventory"] = item.InventoryNumber, ["serial"] = item.SerialNumber ?? "", ["quantity"] = "1",
+                ["designation"] = group.First().Designation,
+                ["inventory"] = InventoryRange(group.Select(item => item.InventoryNumber).ToList()),
+                ["serial"] = group.First().SerialNumber ?? "",
+                ["quantity"] = group.Count().ToString(System.Globalization.CultureInfo.InvariantCulture),
             })
             .Concat(order.ReceivedConsumables.Select(item => (IReadOnlyDictionary<string, string?>)new Dictionary<string, string?>
             {
@@ -219,5 +226,12 @@ public partial class AcquisitionsPage
             filters: [new SituationPair(L.Tr("Date", "التاريخ"), DateFormat.Date(order.ExitVoucherDate))],
             orientation: "portrait");
         await JS.InvokeVoidAsync("gemi.printHtml", html);
+    }
+
+    /// <summary>N° d'inventaire d'un groupe : liste courte, ou premier → dernier au-delà de 3.</summary>
+    private static string InventoryRange(IReadOnlyList<string> numbers)
+    {
+        var sorted = numbers.Where(n => !string.IsNullOrWhiteSpace(n)).OrderBy(n => n, StringComparer.Ordinal).ToList();
+        return sorted.Count <= 3 ? string.Join(", ", sorted) : $"{sorted[0]} → {sorted[^1]}";
     }
 }

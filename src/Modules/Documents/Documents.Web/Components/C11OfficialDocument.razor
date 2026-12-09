@@ -95,9 +95,9 @@
         <table class="c11-header-table">
             <colgroup>
                 <col style="width: 20%" />
-                <col style="width: 20%" />
-                <col style="width: 34%" />
-                <col style="width: 26%" />
+                <col style="width: 20.5%" />
+                <col style="width: 37%" />
+                <col style="width: 22.5%" />
             </colgroup>
             <tbody>
                 <tr>
@@ -120,15 +120,20 @@
                         <b>للعتاد غير المستهلك</b>
                     </td>
                     <td class="c11-side-meta">
-                        <div class="c11-count"><span class="c11-num">4</span>العدد : <b dir="ltr">@TextOrDots(ShortNumber(doc.Number))</b></div>
-                        <div class="c11-small-box">
-                            <span class="c11-num">5</span>
-                            <div>وثيقة تبريرية &quot;خروج&quot; : <b dir="ltr">@voucher</b></div>
-                            <div>الرقم في س.ي. : <span dir="ltr">@TextOrDots(snapshot["c11_registry_number"])</span></div>
+                        @* Cases 4 à 6 comme sur le modèle scanné : une ligne par rubrique, « 11 » dans l'angle. *@
+                        <div class="c11-meta-row c11-count">
+                            <span class="c11-form-mark" dir="ltr">11</span>
+                            <span class="c11-num">4</span>العدد : <b dir="ltr">@TextOrDots(ShortNumber(doc.Number))</b>
                         </div>
-                        <div class="c11-small-box c11-two-cols">
-                            <span><span class="c11-num">6</span>من المرسل<br /><b dir="ltr">@(snapshot["c11_sender_registry"] ?? "")</b></span>
-                            <span>6 مكرر من المتجهة إليه<br /><b dir="ltr">@(snapshot["c11_recipient_registry"] ?? "")</b></span>
+                        <div class="c11-meta-row c11-meta-title"><span class="c11-num">5</span>وثيقة تبريرية &quot;خروج&quot; <b dir="ltr">@voucher</b></div>
+                        <div class="c11-meta-row">الرقم في س.ي. : <span dir="ltr">@TextOrDots(snapshot["c11_registry_number"])</span></div>
+                        <div class="c11-meta-row c11-two-cols c11-meta-labels">
+                            <span>من المرسل</span>
+                            <span>من المتجهة إليه</span>
+                        </div>
+                        <div class="c11-meta-row c11-two-cols">
+                            <span><span class="c11-num">6</span><b dir="ltr">@(snapshot["c11_sender_registry"] ?? "")</b></span>
+                            <span><span class="c11-num c11-num-start">6 مكرر</span><b dir="ltr">@(snapshot["c11_recipient_registry"] ?? "")</b></span>
                         </div>
                     </td>
                 </tr>
@@ -143,25 +148,26 @@
         var total = lines.Sum(l => l.InvoicedValue);
         <table class="@($"c11-lines-table {(extended ? "c11-lines-extended" : "")}")">
             <colgroup>
+                @* Largeurs relevées sur les exemplaires scannés (modèle 102 - 711). *@
                 <col style="width: 4%" />
-                <col style="@($"width: {(extended ? "8%" : "9%")}")" />
-                <col style="@($"width: {(extended ? "11%" : "13%")}")" />
-                <col style="@($"width: {(extended ? "26%" : "30%")}")" />
-                <col style="width: 7%" />
-                <col style="width: 7%" />
-                <col style="width: 7%" />
-                <col style="@($"width: {(extended ? "7%" : "10%")}")" />
+                <col style="width: 13%" />
+                <col style="width: 16%" />
+                <col style="width: 21.3%" />
+                <col style="@($"width: {(extended ? "6.9%" : "7%")}")" />
+                <col style="width: 8.1%" />
+                <col style="width: 8.1%" />
+                <col style="@($"width: {(extended ? "5.2%" : "8%")}")" />
                 @if (extended)
                 {
-                    <col style="width: 5%" />
-                    <col style="width: 4%" />
-                    <col style="width: 6%" />
-                    <col style="width: 4%" />
+                    <col style="width: 2.4%" />
+                    <col style="width: 2.4%" />
+                    <col style="width: 6.2%" />
+                    <col style="width: 2.4%" />
                     <col style="width: 4%" />
                 }
                 else
                 {
-                    <col style="width: 13%" />
+                    <col style="width: 14.5%" />
                 }
             </colgroup>
             <thead>
@@ -170,13 +176,13 @@
                     <th colspan="2"><span class="c11-num">8</span>رقم</th>
                     <th rowspan="2"><span class="c11-num">9</span>تعيين المادة</th>
                     <th colspan="3">الكميات</th>
-                    <th rowspan="2"><span class="c11-num">13</span>السعر<br />الأحادي</th>
+                    <th rowspan="2" class="@(extended ? "c11-vertical" : null)"><span class="c11-num">13</span><span class="c11-th-text">السعر<br />الأحادي</span></th>
                     @if (extended)
                     {
-                        <th rowspan="2"><span class="c11-num">14</span>الوضعية</th>
-                        <th rowspan="2"><span class="c11-num">15</span>العمود</th>
+                        <th rowspan="2" class="c11-vertical"><span class="c11-num">14</span><span class="c11-th-text">الوضعية</span></th>
+                        <th rowspan="2" class="c11-vertical"><span class="c11-num">15</span><span class="c11-th-text">العمود</span></th>
                         <th rowspan="2"><span class="c11-num">16</span>الموضع</th>
-                        <th rowspan="2"><span class="c11-num">17</span>العمود</th>
+                        <th rowspan="2" class="c11-vertical"><span class="c11-num">17</span><span class="c11-th-text">العمود</span></th>
                         <th rowspan="2"><span class="c11-num">18</span></th>
                     }
                     else
@@ -227,7 +233,17 @@
                         }
                     </tr>
                 }
-                @if (!extended)
+                @if (extended)
+                {
+                    @* L'exemplaire 3 du modèle garde une ligne vide sous la ligne 12. *@
+                    <tr class="c11-total-row">
+                        @for (var cell = 0; cell < 13; cell++)
+                        {
+                            <td></td>
+                        }
+                    </tr>
+                }
+                else
                 {
                     <tr class="c11-total-row">
                         <td colspan="7" class="c11-total-blank"></td>
@@ -269,17 +285,17 @@
         var doc = Document!;
         <table class="c11-footer-table">
             <colgroup>
-                <col style="width: 34%" />
-                <col style="width: 20%" />
+                <col style="width: 33%" />
+                <col style="width: 21.5%" />
                 <col style="width: 23%" />
-                <col style="width: 23%" />
+                <col style="width: 22.5%" />
             </colgroup>
             <tbody>
                 <tr>
                     <td><span class="c11-num">19</span>@MovementReference()</td>
                     <td>
                         <span class="c11-num">20</span>
-                        <p>إستلمت كميات العتاد المشار إليها في العمود 12</p>
+                        <p class="c11-center-text">إستلمت كميات العتاد<br />المشار إليها في العمود 12</p>
                         @Signature(doc.ReceivingValidatedAt, signed: !string.IsNullOrEmpty(doc.ReceivingAccountantId))
                     </td>
                     <td>
@@ -301,12 +317,12 @@
     {
         <table class="c11-footer-table c11-control-footer">
             <colgroup>
-                <col style="width: 30%" />
-                <col style="width: 14%" />
-                <col style="width: 10%" />
-                <col style="width: 12%" />
-                <col style="width: 12%" />
-                <col style="width: 22%" />
+                <col style="width: 33%" />
+                <col style="width: 15.2%" />
+                <col style="width: 7.8%" />
+                <col style="width: 10.7%" />
+                <col style="width: 10.7%" />
+                <col style="width: 22.6%" />
             </colgroup>
             <tbody>
                 <tr>

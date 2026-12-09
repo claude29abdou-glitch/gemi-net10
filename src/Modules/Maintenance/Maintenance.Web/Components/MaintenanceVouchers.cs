@@ -24,9 +24,11 @@ public static class MaintenanceVouchers
           html, body { margin: 0; }
           body { font-family: Arial, Helvetica, sans-serif; color: #111; font-size: 10.5pt; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
           .sheet { width: 100%; height: 297mm; padding: 12mm 14mm; display: flex; flex-direction: column; }
-          .republic { text-align: center; font: 700 11pt 'Times New Roman', serif; letter-spacing: 1.5px; padding-bottom: 2mm; border-bottom: 1.5px solid #111; }
+          .top { display: grid; grid-template-columns: 22mm minmax(0, 1fr) 22mm; align-items: center; gap: 3mm; padding-bottom: 2mm; border-bottom: 1.5px solid #111; }
+          .top img { width: 21mm; height: 21mm; object-fit: contain; }
+          .republic { direction: rtl; text-align: center; font: 700 14pt 'Traditional Arabic', 'Amiri', 'Times New Roman', serif; }
           .head { display: flex; justify-content: space-between; align-items: flex-start; margin-top: 4mm; }
-          .hierarchy { width: 84mm; text-align: center; font-weight: 700; font-size: 8.8pt; line-height: 1.45; }
+          .hierarchy { direction: rtl; width: 84mm; text-align: center; font: 700 12.5pt 'Traditional Arabic', 'Amiri', 'Times New Roman', serif; line-height: 1.35; }
           .hierarchy .sep { width: 30mm; margin: 1mm auto; border-top: 1px solid #111; }
           .meta { width: 62mm; margin-top: 6mm; border: 1px solid #111; border-collapse: collapse; }
           .meta td { border: 1px solid #111; padding: 2.2mm 3mm; font-size: 10.5pt; }
@@ -62,27 +64,37 @@ public static class MaintenanceVouchers
           .sheet.compact .meta { margin-top: 3mm; }
           .sheet.compact table.fields th, .sheet.compact table.fields td { padding: 2.1mm 3mm; }
           .sheet.compact .title { margin-top: 5mm; }
+          .sheet.compact .top img { width: 16mm; height: 16mm; }
+          .sheet.compact .hierarchy { font-size: 11pt; line-height: 1.35; }
+          .sheet.compact .hierarchy .sep { margin: .8mm auto; }
+          .sheet.compact .signatures.tall .sign { min-height: 27mm; }
+          .sheet.compact .panel .body { min-height: 22mm; }
           .spacer { flex: 1; }
           .observation { margin-top: 6mm; border: 1.5px solid #111; padding: 2.5mm 4mm; font: 700 10pt 'Times New Roman', serif; text-align: center; }
           .footer { margin-top: 3mm; display: flex; justify-content: space-between; font-size: 8pt; color: #555; }
         """;
 
+    // Titres des structures en arabe et deux logos, comme les autres états imprimés (demande utilisateur, 2026-12-09).
     private static string Header(string dateLabel, string? dateValue, string? number) => $"""
-            <div class="republic">REPUBLIQUE ALGERIENNE DEMOCRATIQUE ET POPULAIRE</div>
+            <div class="top">
+              <img src="/branding/esg.png" alt="ESG">
+              <div class="republic">الجمهورية الجزائرية الديمقراطية الشعبية</div>
+              <img src="/branding/anp.png" alt="ANP">
+            </div>
             <div class="head">
-              <div class="hierarchy">
-                <div>MINISTERE DE LA DEFENSE NATIONALE</div>
-                <div class="sep"></div>
-                <div>ETAT-MAJOR DE L'ARMEE NATIONALE POPULAIRE</div>
-                <div class="sep"></div>
-                <div>ECOLE SUPERIEURE DE GUERRE<br>LE DEFUNT PRESIDENT ALI KAFI</div>
-                <div class="sep"></div>
-                <div>DIVISION INFORMATIQUE ET DOCUMENTATION</div>
-              </div>
               <table class="meta">
                 <tr><td>N°</td><td>{Escape(number)}</td></tr>
                 <tr><td>{dateLabel}</td><td>{Escape(DateFormat.Date(dateValue))}</td></tr>
               </table>
+              <div class="hierarchy">
+                <div>وزارة الدفاع الوطني</div>
+                <div class="sep"></div>
+                <div>أركان الجيش الوطني الشعبي</div>
+                <div class="sep"></div>
+                <div>المدرسة العليا الحربية<br>المرحوم الرئيس علي كافي</div>
+                <div class="sep"></div>
+                <div>قسم الإعلام الآلي والتوثيق</div>
+              </div>
             </div>
         """;
 
@@ -116,7 +128,7 @@ public static class MaintenanceVouchers
             {Panels("Résumé de la panne", c.FaultDescription, "Câbles et accessoires", c.Accessories)}
             <div class="section signatures two">
               <div class="sign"><div class="label">LE DEPOSITAIRE</div><div class="space"></div></div>
-              <div class="sign"><div class="label">LE RESPONSABLE DE MAINTENANCE</div><div class="space"></div></div>
+              <div class="sign"><div class="label ar">مكتب تسيير وصيانة عتاد الإعلام الآلي</div><div class="space"></div></div>
             </div>
             <div class="spacer"></div>
             <div class="observation">OBSERVATION : CE BON EST OBLIGATOIRE LORS DE LA RÉINTÉGRATION DU MATÉRIEL.</div>
@@ -133,7 +145,7 @@ public static class MaintenanceVouchers
                 {reference}
                 {Panels("Nature de l'intervention", c.InterventionSummary, "Câbles et accessoires", c.Accessories)}
                 <div class="section signatures two tall">
-                  <div class="sign wide"><div class="label ar">مسؤول مكتب الصيانة</div><div class="space"></div></div>
+                  <div class="sign wide"><div class="label ar">مكتب تسيير وصيانة عتاد الإعلام الآلي</div><div class="space"></div></div>
                   <div class="sign"><div class="label ar">رئيس مركز الإعلام الآلي</div><div class="space"></div></div>
                   <div class="sign"><div class="label ar">رئيس المصلحة المعنية</div><div class="space"></div></div>
                   <div class="sign wide"><div class="label ar">رئيس قسم الإعلام الآلي والتوثيق</div><div class="space"></div></div>

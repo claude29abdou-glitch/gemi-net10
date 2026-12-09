@@ -120,8 +120,14 @@ internal sealed partial class DocumentEngine(
             var match = pattern.Match((number ?? "").Trim());
             if (match.Success && int.TryParse(match.Groups[1].Value, out var sequence) && sequence > 0) used.Add(sequence);
         }
-        var candidate = 1;
-        while (used.Contains(candidate)) candidate++;
+        // C11 : demande utilisateur (2026-12-09) — toujours « dernier numéro + 1 », sans reprendre les trous.
+        int candidate;
+        if (normalized == "C11") candidate = used.Count == 0 ? 1 : used.Max() + 1;
+        else
+        {
+            candidate = 1;
+            while (used.Contains(candidate)) candidate++;
+        }
         return $"{prefix} {candidate:00}/{year}";
     }
 
@@ -143,7 +149,16 @@ internal sealed partial class DocumentEngine(
             """, new { type = normalized });
         var used = numbers.Select(n => long.TryParse(Regex.Replace(n ?? "", @"\D", ""), out var v) ? v : 0).Where(v => v > 0).ToHashSet();
         long candidate = start;
-        while (candidate <= end && used.Contains(candidate)) candidate++;
+        if (normalized == "C11")
+        {
+            // C11 : « dernier numéro + 1 » dans la plage, sans reprendre les trous.
+            var inRange = used.Where(v => v >= start && v <= end).ToList();
+            if (inRange.Count > 0) candidate = inRange.Max() + 1;
+        }
+        else
+        {
+            while (candidate <= end && used.Contains(candidate)) candidate++;
+        }
         if (candidate > end) throw new BusinessRuleException($"La plage de numérotation {normalized} est épuisée", 400);
         return candidate.ToString();
     }
@@ -668,7 +683,9 @@ internal sealed partial class DocumentEngine(
         for (var i = 0; i < selectedConsumables.Count; i++)
         {
             var (article, quantity, _) = selectedConsumables[i];
-            await InsertLineAsync(new LineInsert(docId, lineOrder + i + 1, null, null, article.Id, article.Code, article.Designation,
+            // Désignation suivie de la référence fabricant (« Toner HP 83A — CF283A »), demande utilisateur 2026-12-09.
+            await InsertLineAsync(new LineInsert(docId, lineOrder + i + 1, null, null, article.Id, article.Code,
+                ConsumableReference.WithDesignation(article.Designation, article.MetadataJson),
                 article.UnitOfMeasure, null, null, quantity, quantity,
                 movementKind == "restitution" ? article.StockQuantity + quantity : article.StockQuantity - quantity,
                 article.Code, "", targetUnit?.Name ?? "", null, null));

@@ -258,7 +258,8 @@ internal sealed class AcquisitionQueryHandlers(IDbSession db, ICurrentUser user,
             """))
             .Select(c => new CategoryRef(c.Id, c.Code, c.NameAr, c.NameFr, c.NameAr, c.MetadataSchema, c.FamilyKey, c.FamilyFr, c.FamilyAr, c.FamilyIcon))
             .ToList();
-        return new AcquisitionReferences(units, categories, locations, profile, catalog, consumableCategories);
+        var brandModels = await BrandModelStore.LoadAsync(db);
+        return new AcquisitionReferences(units, categories, locations, profile, catalog, consumableCategories, brandModels);
     }
 
     private static AcquisitionLineRow MapLine(LineQueryRow l)

@@ -12,6 +12,10 @@ namespace GEMI.Modules.Acquisitions.Web.Components;
 public partial class ExitVoucherModal
 {
     [Inject] private IJSRuntime JS { get; set; } = default!;
+    [Inject] private GEMI.SharedKernel.Application.IDispatcher Dispatcher { get; set; } = default!;
+
+    private BrandModelChoices? brandModels;
+    private BrandModelChoices Choices => brandModels ??= new BrandModelChoices(Dispatcher, message => { error = message; StateHasChanged(); });
 
     [Parameter, EditorRequired] public AcquisitionOrderRow Order { get; set; } = default!;
     [Parameter, EditorRequired] public AcquisitionReferences References { get; set; } = default!;
@@ -83,6 +87,7 @@ public partial class ExitVoucherModal
     {
         if (initialized) return;
         initialized = true;
+        Choices.Load(References.BrandModels);
         voucherNumber = !string.IsNullOrEmpty(Order.ExitVoucherNumber) ? Order.ExitVoucherNumber : Order.ReferenceNumber;
         voucherDate = AcqUi.Today();
         lines = Order.Lines

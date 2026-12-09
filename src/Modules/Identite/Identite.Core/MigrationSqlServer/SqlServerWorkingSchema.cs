@@ -30,8 +30,20 @@ public sealed class SqlServerWorkingSchema
     /// <summary>Taille des textes indexés : 450 caractères est la limite d'une clé d'index SQL Server (900 octets).</summary>
     public const int KeyTextLength = 450;
 
-    /// <summary>Classement de la base : sensible à la casse et aux accents, comme les comparaisons « = » de SQLite.</summary>
-    public const string Collation = "Latin1_General_100_CS_AS_SC";
+    /// <summary>Classement de la base (noms de tables et de colonnes insensibles à la casse, comme dans SQLite).</summary>
+    public const string Collation = "Latin1_General_100_CI_AS_SC";
+
+    /// <summary>
+    /// Classement des colonnes de texte : binaire, comme SQLite (« = » sensible à la casse, tri par code de caractère,
+    /// donc « 2026-01-01 10:00 » &lt; « 2026-01-01T09:00 » exactement comme dans gemi.db).
+    /// </summary>
+    public const string TextCollation = "Latin1_General_100_BIN2";
+
+    /// <summary>
+    /// Tables dont le code trie par rowid (ordre d'insertion, ex. événements d'un dossier de maintenance à la même heure) :
+    /// SQL Server n'a pas de rowid, la colonne est donc créée (IDENTITY) et reçoit les valeurs de SQLite.
+    /// </summary>
+    public static readonly IReadOnlySet<string> RowidTables = new HashSet<string>(StringComparer.Ordinal) { "maintenance_case_events" };
 
     public IReadOnlyList<WorkingTable> Tables { get; }
     public IReadOnlyList<WorkingIndex> Indexes { get; }
@@ -113,6 +125,10 @@ public sealed class SqlServerWorkingSchema
                 var identity = t.Autoincrement && pk.Length == 1 && pk[0] == c.Name && type == WorkingType.Integer;
                 return new WorkingColumn(c.Name, c.Type, type, c.NotNull || c.Pk > 0, c.Default, c.Pk, identity);
             }).ToList();
+            if (RowidTables.Contains(t.Name) && !columns.Any(c => c.Identity))
+            {
+                columns.Add(new WorkingColumn("rowid", "INTEGER", WorkingType.Integer, true, null, 0, Identity: true));
+            }
             return new WorkingTable(t.Name, columns, pk, t.Checks);
         }).ToList();
 
@@ -168,6 +184,7 @@ public sealed class SqlServerWorkingSchema
         var defs = table.Columns.Select(c =>
         {
             var parts = new List<string> { Bracket(c.Name), SqlType(table.Name, c) };
+            if (c.Type == WorkingType.Text) parts.Add($"COLLATE {TextCollation}");
             if (c.Identity) parts.Add("IDENTITY(1,1)");
             parts.Add(c.NotNull ? "NOT NULL" : "NULL");
             var def = DefaultExpression(c.SqliteDefault);
@@ -193,6 +210,43 @@ public sealed class SqlServerWorkingSchema
         var sql = $"ALTER TABLE [dbo].{Bracket(fk.Table)} WITH CHECK ADD CONSTRAINT {Bracket(fk.Name)} FOREIGN KEY ({string.Join(", ", fk.Columns.Select(Bracket))}) " +
                   $"REFERENCES [dbo].{Bracket(fk.RefTable)} ({string.Join(", ", fk.RefColumns.Select(Bracket))})";
         return withAction && fk.OnDelete is "CASCADE" or "SET NULL" or "SET DEFAULT" ? $"{sql} ON DELETE {fk.OnDelete};" : sql + ";";
+    }
+
+    /// <summary>
+    /// Actions ON DELETE refusées par SQL Server, reproduites par un déclencheur INSTEAD OF DELETE sur la table parente :
+    /// les lignes filles sont d'abord mises à NULL ou supprimées, puis la ligne parente est supprimée, comme dans SQLite.
+    /// </summary>
+    public static IEnumerable<string> DeleteActionTriggers(IEnumerable<WorkingForeignKey> refused)
+    {
+        foreach (var parent in refused.GroupBy(f => f.RefTable))
+        {
+            var key = parent.First().RefColumns;
+            if (key.Length != 1 || parent.Any(f => f.Columns.Length != 1 || !f.RefColumns.SequenceEqual(key)))
+            {
+                throw new NotSupportedException($"Action ON DELETE sur une clé composée non prise en charge : {parent.Key}");
+            }
+            var pk = Bracket(key[0]);
+            var body = new List<string>();
+            // Les mises à NULL d'abord (une ligne fille d'une table auto-référencée peut aussi être supprimée ensuite).
+            foreach (var fk in parent.OrderBy(f => f.OnDelete == "CASCADE" ? 1 : 0).ThenBy(f => f.Table, StringComparer.Ordinal))
+            {
+                var column = Bracket(fk.Columns[0]);
+                body.Add(fk.OnDelete switch
+                {
+                    "CASCADE" => $"    DELETE FROM [dbo].{Bracket(fk.Table)} WHERE {column} IN (SELECT {pk} FROM deleted);",
+                    "SET NULL" => $"    UPDATE [dbo].{Bracket(fk.Table)} SET {column} = NULL WHERE {column} IN (SELECT {pk} FROM deleted);",
+                    _ => throw new NotSupportedException($"ON DELETE {fk.OnDelete} non pris en charge ({fk.Table})."),
+                });
+            }
+            yield return $"""
+                CREATE TRIGGER [dbo].{Bracket($"TR_gemi_{parent.Key}_on_delete")} ON [dbo].{Bracket(parent.Key)} INSTEAD OF DELETE AS
+                BEGIN
+                    SET NOCOUNT ON;
+                {string.Join(Environment.NewLine, body)}
+                    DELETE FROM [dbo].{Bracket(parent.Key)} WHERE {pk} IN (SELECT {pk} FROM deleted);
+                END
+                """;
+        }
     }
 
     /// <summary>Tables parentes d'abord (ordre de copie), puis ordre alphabétique.</summary>

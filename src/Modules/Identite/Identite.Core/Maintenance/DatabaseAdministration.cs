@@ -29,7 +29,7 @@ public sealed record ResetResult(string BackupPath, string? UploadsArchive, int 
 /// </summary>
 public sealed partial class DatabaseAdministration(
     IConfiguration configuration, IHostEnvironment environment, IDbSession db, ICurrentUser currentUser, IAuditLog audit,
-    IOrganisationApi organisation, IServiceProvider services, ILogger<DatabaseAdministration> logger)
+    IOrganisationApi organisation, IServiceProvider services, ILogger<DatabaseAdministration> logger, DatabaseEngine engine)
 {
     public const string ResetPhrase = "REINITIALISER";
     private const int ResetMaxFailures = 3;
@@ -135,6 +135,18 @@ public sealed partial class DatabaseAdministration(
     /// <summary>db.backup(target) : copie cohérente de la base ouverte, en un seul fichier autonome (sans -wal).</summary>
     private async Task BackupToAsync(string target, bool checkIntegrity = false)
     {
+        if (engine.SqlServerConnectionString is { } sqlServer)
+        {
+            // Base de travail SQL Server : la sauvegarde reste un fichier .db, recopié depuis SQL Server.
+            await MigrationSqlServer.SqlServerToSqlite.ExportAsync(sqlServer, target);
+            await using var check = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = target, Pooling = false }.ToString());
+            await check.OpenAsync();
+            if (checkIntegrity && await check.ExecuteScalarAsync<string>("PRAGMA integrity_check") != "ok")
+            {
+                throw new InvalidOperationException("contrôle d’intégrité échoué");
+            }
+            return;
+        }
         await using (var source = new SqliteConnection(ConnectionString))
         await using (var destination = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = target, Pooling = false }.ToString()))
         {
@@ -235,6 +247,7 @@ public sealed partial class DatabaseAdministration(
     public async Task<string> RestoreAsync(Stream upload, string fileName, string password)
     {
         DemandAdmin("Seul un administrateur peut restaurer une sauvegarde. / الاسترجاع مخصص للمسؤول فقط.");
+        if (engine.IsSqlServer) throw new SqlServerModeException("Restauration d’une sauvegarde .db");
         if (!string.Equals(Path.GetExtension(fileName ?? ""), ".db", StringComparison.OrdinalIgnoreCase))
         {
             throw new BusinessRuleException("Le fichier doit avoir l’extension .db. / يجب أن يكون الملف بامتداد .db", 400);
@@ -398,6 +411,7 @@ public sealed partial class DatabaseAdministration(
     /// <summary>resetDatabaseToFactory : tables à vider plus toute table qui y fait référence (hors ON DELETE SET NULL).</summary>
     private async Task<int> ClearTablesAsync()
     {
+        if (engine.IsSqlServer) return await ClearSqlServerTablesAsync();
         await using var connection = new SqliteConnection(ConnectionString);
         await connection.OpenAsync();
         var existing = (await connection.QueryAsync<string>(
@@ -445,6 +459,67 @@ public sealed partial class DatabaseAdministration(
             transaction.Commit();
         }
         await connection.ExecuteAsync("PRAGMA wal_checkpoint(TRUNCATE)");
+        return cleared.Count;
+    }
+
+    /// <summary>
+    /// Même réinitialisation sur la base SQL Server : mêmes tables (dépendances lues dans SQL Server), supprimées
+    /// des tables filles vers les tables parentes dans une transaction, puis compteurs IDENTITY remis à zéro
+    /// comme sqlite_sequence.
+    /// </summary>
+    private async Task<int> ClearSqlServerTablesAsync()
+    {
+        await using var connection = new Microsoft.Data.SqlClient.SqlConnection(engine.SqlServerConnectionString);
+        await connection.OpenAsync();
+        var existing = (await connection.QueryAsync<string>("SELECT name FROM sys.tables WHERE is_ms_shipped = 0")).ToList();
+        var references = (await connection.QueryAsync<(string Child, string Parent, string Action)>("""
+            SELECT OBJECT_NAME(parent_object_id), OBJECT_NAME(referenced_object_id), delete_referential_action_desc FROM sys.foreign_keys
+            """)).ToList();
+        // Actions ON DELETE faites par déclencheur (refusées par SQL Server) : la clé est NO_ACTION, l'action réelle est dans le déclencheur.
+        var setNullByTrigger = (await connection.QueryAsync<(string Parent, string Definition)>("""
+            SELECT OBJECT_NAME(t.parent_id), m.definition FROM sys.triggers t JOIN sys.sql_modules m ON m.object_id = t.object_id
+            WHERE t.name LIKE 'TR[_]gemi[_]%[_]on[_]delete'
+            """)).ToList();
+        bool SetNull(string child, string parent, string action) => action == "SET_NULL" ||
+            setNullByTrigger.Any(t => t.Parent == parent && t.Definition.Contains($"UPDATE [dbo].[{child}] SET", StringComparison.Ordinal));
+
+        var cleared = ResetClearedTables.Where(existing.Contains).ToHashSet();
+        var added = true;
+        while (added)
+        {
+            added = false;
+            foreach (var table in existing.Where(t => !cleared.Contains(t)))
+            {
+                if (references.Any(r => r.Child == table && cleared.Contains(r.Parent) && !SetNull(r.Child, r.Parent, r.Action)))
+                {
+                    cleared.Add(table);
+                    added = true;
+                }
+            }
+        }
+
+        // Ordre : une table n'est vidée qu'une fois vidées toutes les tables vidées qui la référencent.
+        var order = new List<string>();
+        var remaining = cleared.OrderBy(t => t, StringComparer.Ordinal).ToList();
+        while (remaining.Count > 0)
+        {
+            var next = remaining.FirstOrDefault(t => !references.Any(r => r.Parent == t && r.Child != t && remaining.Contains(r.Child))) ?? remaining[0];
+            order.Add(next);
+            remaining.Remove(next);
+        }
+
+        await using var transaction = (Microsoft.Data.SqlClient.SqlTransaction)await connection.BeginTransactionAsync();
+        await connection.ExecuteAsync("EXEC sp_getapplock @Resource = N'gemi-write', @LockMode = N'Exclusive', @LockOwner = N'Transaction', @LockTimeout = 30000;",
+            transaction: transaction);
+        foreach (var table in order)
+        {
+            await connection.ExecuteAsync($"DELETE FROM [dbo].[{table.Replace("]", "]]")}]", transaction: transaction, commandTimeout: 600);
+            if (await connection.ExecuteScalarAsync<int>("SELECT OBJECTPROPERTY(OBJECT_ID(@name), 'TableHasIdentity')", new { name = $"dbo.{table}" }, transaction) == 1)
+            {
+                await connection.ExecuteAsync($"DBCC CHECKIDENT ('[dbo].[{table.Replace("]", "]]")}]', RESEED, 0) WITH NO_INFOMSGS", transaction: transaction);
+            }
+        }
+        await transaction.CommitAsync();
         return cleared.Count;
     }
 

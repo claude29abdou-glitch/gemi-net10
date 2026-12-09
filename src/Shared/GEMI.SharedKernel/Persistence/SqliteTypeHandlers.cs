@@ -22,6 +22,12 @@ internal static class SqliteTypeHandlers
     {
         if (Interlocked.Exchange(ref _registered, 1) == 1) return;
 
+        // Sans cela Dapper envoie les dates par sa table de types et ne passe jamais par SetValue ci-dessous
+        // (SQL Server recevrait un datetime et l'écrirait « Nov 18 2026 12:00AM » dans une colonne texte).
+        foreach (var dateType in new[] { typeof(DateTime), typeof(DateTime?), typeof(DateTimeOffset), typeof(DateTimeOffset?) })
+        {
+            SqlMapper.RemoveTypeMap(dateType);
+        }
         SqlMapper.AddTypeHandler(new Handler<bool>(ToBool));
         SqlMapper.AddTypeHandler(new Handler<byte>(v => (byte)ToLong(v)));
         SqlMapper.AddTypeHandler(new Handler<short>(v => (short)ToLong(v)));
@@ -97,6 +103,14 @@ internal static class SqliteTypeHandlers
     {
         public override T Parse(object value) => parse(value);
 
-        public override void SetValue(IDbDataParameter parameter, T? value) => parameter.Value = (object?)value ?? DBNull.Value;
+        public override void SetValue(IDbDataParameter parameter, T? value) => parameter.Value = value switch
+        {
+            null => DBNull.Value,
+            // Sur SQL Server, les dates sont rangées en texte comme dans SQLite : même format que Microsoft.Data.Sqlite.
+            DateTime dt when parameter is Microsoft.Data.SqlClient.SqlParameter => dt.ToString(@"yyyy\-MM\-dd HH\:mm\:ss.FFFFFFF", CultureInfo.InvariantCulture),
+            DateTimeOffset dto when parameter is Microsoft.Data.SqlClient.SqlParameter => dto.ToString(@"yyyy\-MM\-dd HH\:mm\:ss.FFFFFFFzzz", CultureInfo.InvariantCulture),
+            DateOnly d when parameter is Microsoft.Data.SqlClient.SqlParameter => d.ToString(@"yyyy\-MM\-dd", CultureInfo.InvariantCulture),
+            _ => value,
+        };
     }
 }

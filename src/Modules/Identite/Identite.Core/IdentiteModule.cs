@@ -4,6 +4,7 @@ using GEMI.Modules.Identite.Core.Persistence;
 using GEMI.Modules.Identite.Core.Security;
 using GEMI.SharedKernel;
 using GEMI.SharedKernel.Modules;
+using GEMI.SharedKernel.Persistence;
 using GEMI.SharedKernel.Security;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -29,6 +30,8 @@ public sealed class IdentiteModule : IModule
         services.AddScoped<ISqlServerSyncApi, Synchronisation.SqlServerSyncApi>();
         services.AddHostedService<Synchronisation.AutoSyncService>();
         services.AddScoped<ISqlServerMigrationApi, MigrationSqlServer.SqlServerMigrationApi>();
+        services.AddSingleton<MigrationSqlServer.DatabaseEngineStore>();
+        services.AddScoped<IDatabaseEngineSource, MigrationSqlServer.DatabaseEngineSource>();
         services.AddHandlersFrom(typeof(IdentiteModule).Assembly);
     }
 }

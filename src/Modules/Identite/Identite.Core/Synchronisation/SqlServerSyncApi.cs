@@ -12,7 +12,7 @@ namespace GEMI.Modules.Identite.Core.Synchronisation;
 /// <summary>ex-/api/sync (GET, save_config, test_connection, run_sync) et /api/sqlserver/download : administrateur seulement.</summary>
 internal sealed class SqlServerSyncApi(
     SyncConfigStore store, SqlServerSyncRunner runner, ICurrentUser currentUser, IAuditLog audit,
-    IConfiguration configuration, IHostEnvironment environment) : ISqlServerSyncApi
+    IConfiguration configuration, IHostEnvironment environment, DatabaseEngine engine) : ISqlServerSyncApi
 {
     private void DemandAdmin()
     {
@@ -61,6 +61,8 @@ internal sealed class SqlServerSyncApi(
     public async Task<SqlServerDownloadDto> DownloadAsync(string type, string? databaseName)
     {
         DemandAdmin();
+        // Les scripts sont générés depuis gemi.db, qui n'est plus à jour quand GEMI travaille sur SQL Server.
+        if (engine.IsSqlServer) throw new SqlServerModeException("Génération des scripts SQL Server depuis gemi.db");
         var name = string.IsNullOrWhiteSpace(databaseName) ? "GEMI" : databaseName;
         await using var db = new SqliteConnection(SqliteDatabase.ConnectionString(configuration, environment));
         await db.OpenAsync();

@@ -40,6 +40,17 @@ public sealed class DatabaseMigrator(IServiceProvider services, IConfiguration c
         logger.LogInformation("Base SQLite {State} : {Path} (schéma version {Version})",
             created ? "créée" : "ouverte", path, version);
 
+        // Base de travail choisie par l'administrateur (SQLite, ou SQL Server après migration).
+        await using (var scope = services.CreateAsyncScope())
+        {
+            var engine = services.GetRequiredService<DatabaseEngine>();
+            foreach (var source in scope.ServiceProvider.GetServices<IDatabaseEngineSource>())
+            {
+                await source.ConfigureAsync(engine, cancellationToken);
+            }
+            if (engine.IsSqlServer) logger.LogInformation("Base de travail : SQL Server {Label}", engine.SqlServerLabel);
+        }
+
         if (seed)
         {
             await SeedAsync(cancellationToken);

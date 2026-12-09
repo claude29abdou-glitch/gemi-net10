@@ -21,6 +21,19 @@ public sealed class SqlServerFactAttribute : FactAttribute
     public SqlServerFactAttribute()
     {
         if (string.IsNullOrWhiteSpace(ConnectionString)) Skip = "GEMI_TEST_SQLSERVER non défini (aucun SQL Server de test).";
+        // Synchronisation et migration partent de la base SQLite : sans objet quand toute la suite tourne déjà sur SQL Server.
+        else if (Infrastructure.GemiTestHost.RunOnSqlServer) Skip = SqliteOnlyFactAttribute.Reason;
+    }
+}
+
+/// <summary>Test du moteur SQLite lui-même (fichier gemi.db, schéma, PRAGMA) : ignoré quand la suite tourne sur SQL Server.</summary>
+public sealed class SqliteOnlyFactAttribute : FactAttribute
+{
+    public const string Reason = "Propre à la base SQLite (GEMI_TEST_ENGINE=sqlserver).";
+
+    public SqliteOnlyFactAttribute()
+    {
+        if (Infrastructure.GemiTestHost.RunOnSqlServer) Skip = Reason;
     }
 }
 
@@ -179,7 +192,7 @@ public sealed class SqlServerSyncTests
         Assert.True(second.Pushed <= 1, $"premier passage : {first.Message} ; second : {second.Message}");
     }
 
-    [Fact]
+    [SqliteOnlyFact]
     public async Task Password_encrypted_by_the_Next_js_version_is_still_readable()
     {
         await using var host = await GemiTestHost.StartAsync();

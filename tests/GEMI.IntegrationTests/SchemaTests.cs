@@ -12,7 +12,7 @@ namespace GEMI.IntegrationTests;
 /// </summary>
 public sealed class SchemaTests
 {
-    [Fact]
+    [SqliteOnlyFact]
     public async Task A_new_installation_creates_the_database_file()
     {
         await using var host = await GemiTestHost.StartAsync(TestDatabase.New());
@@ -22,7 +22,7 @@ public sealed class SchemaTests
         Assert.Equal("wal", await host.ScalarAsync<string>("PRAGMA journal_mode"));
     }
 
-    [Fact]
+    [SqliteOnlyFact]
     public async Task A_new_database_has_exactly_the_schema_of_a_new_nextjs_installation()
     {
         using var reference = TestDatabase.CreateEmpty("schema_next_fresh.sql");
@@ -39,7 +39,7 @@ public sealed class SchemaTests
         }
     }
 
-    [Fact]
+    [SqliteOnlyFact]
     public async Task An_existing_nextjs_database_opens_unchanged_and_keeps_its_data()
     {
         var database = TestDatabase.CreateEmpty();
@@ -66,7 +66,7 @@ public sealed class SchemaTests
         Assert.Equal(("org-existante", "Établissement existant", @"D:\sauvegardes"), profile);
     }
 
-    [Fact]
+    [SqliteOnlyFact]
     public async Task An_older_database_receives_the_missing_columns()
     {
         var database = TestDatabase.CreateEmpty("schema_next_fresh.sql");
@@ -88,7 +88,7 @@ public sealed class SchemaTests
         Assert.Contains("idx_equipment_components_inv(inventory_number)", Describe(database.FilePath).Indexes);
     }
 
-    [Fact]
+    [SqliteOnlyFact]
     public async Task Applying_the_schema_twice_changes_nothing()
     {
         using var database = TestDatabase.New();

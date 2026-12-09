@@ -9,6 +9,7 @@ public static class SharedKernelRegistration
 {
     public static IServiceCollection AddSharedKernel(this IServiceCollection services)
     {
+        services.AddSingleton<DatabaseEngine>();
         services.AddScoped<DbSession>();
         services.AddScoped<IDbSession>(sp => sp.GetRequiredService<DbSession>());
         services.AddScoped<CurrentUserAccessor>();

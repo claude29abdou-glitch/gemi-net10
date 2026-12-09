@@ -1,3 +1,5 @@
+using Dapper;
+using Microsoft.Data.SqlClient;
 using Microsoft.Data.Sqlite;
 
 namespace GEMI.IntegrationTests.Infrastructure;
@@ -20,6 +22,9 @@ public sealed class TestDatabase : IDisposable
     public string Directory { get; }
 
     public string FilePath { get; }
+
+    /// <summary>Base SQL Server jetable de l'essai, quand la suite tourne sur SQL Server (GEMI_TEST_ENGINE=sqlserver).</summary>
+    public string? SqlServerDatabase { get; set; }
 
     /// <summary>Aucun fichier : l'application crée gemi.db elle-même, comme sur une installation neuve.</summary>
     public static TestDatabase New() => new(NewDirectory());
@@ -51,6 +56,13 @@ public sealed class TestDatabase : IDisposable
 
     public void Dispose()
     {
+        if (SqlServerDatabase is { } name)
+        {
+            SqlConnection.ClearAllPools();
+            using var master = new SqlConnection(GemiTestHost.SqlServerTarget("master").ConnectionString());
+            master.Open();
+            master.Execute($"IF DB_ID(N'{name}') IS NOT NULL BEGIN ALTER DATABASE [{name}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{name}]; END");
+        }
         SqliteConnection.ClearAllPools();
         try
         {

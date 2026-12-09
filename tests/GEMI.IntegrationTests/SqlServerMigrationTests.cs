@@ -7,6 +7,7 @@ using Microsoft.Data.SqlClient;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using GEMI.SharedKernel.Application;
+using GEMI.SharedKernel.Persistence;
 using GEMI.SharedKernel.Security;
 using Xunit;
 
@@ -185,6 +186,92 @@ public sealed class SqlServerMigrationTests
             var again = await Assert.ThrowsAsync<BusinessRuleException>(() => admin.RunAsync(sp => Api(sp).MigrateAsync(database)));
             Assert.Contains("contient déjà", again.Message);
             Assert.Equal(1, await host.ScalarAsync<long>("SELECT COUNT(*) FROM audit_logs WHERE action = 'SQLSERVER_MIGRATION_FAILED'"));
+        }
+        finally
+        {
+            await DropAsync(database);
+        }
+    }
+
+    [SqlServerFact]
+    public async Task Admin_switches_GEMI_to_the_migrated_database_then_back_to_SQLite_without_losing_entries()
+    {
+        await using var host = await GemiTestHost.StartAsync();
+        await using var admin = host.As();
+        static ISqlServerMigrationApi Api(IServiceProvider sp) => sp.GetRequiredService<ISqlServerMigrationApi>();
+        static Task<T> Get<T>(IServiceProvider sp) where T : notnull => Task.FromResult(sp.GetRequiredService<T>());
+        var engine = await admin.RunAsync(Get<DatabaseEngine>);
+        var pointer = (await admin.RunAsync(Get<DatabaseEngineStore>)).FilePath;
+
+        var settings = Target("GEMI_Synchro");
+        await admin.RunAsync(sp => sp.GetRequiredService<ISqlServerSyncApi>().SaveConfigAsync(new SqlServerSyncInput(
+            true, settings.Server, settings.Port, "", settings.DatabaseName, "dbo", settings.Username, settings.Password, false, true, "push")));
+        var before = await TestData.PersonAsync(host, lastName: "Avant bascule");
+        var people = await host.ScalarAsync<long>("SELECT COUNT(*) FROM personnel");
+
+        // Une opération commencée avant la bascule ne doit pas écrire ensuite dans l'ancienne base.
+        await using var stale = host.As();
+        var staleSession = await stale.RunAsync(Get<IDbSession>);
+
+        var database = NewName();
+        try
+        {
+            var result = await admin.RunAsync(sp => Api(sp).MigrateAsync(database, switchToSqlServer: true));
+            Assert.True(result.Switched);
+            Assert.True(engine.IsSqlServer);
+            var state = await admin.RunAsync(sp => Api(sp).GetStateAsync());
+            Assert.True(state.WorkingOnSqlServer);
+            Assert.EndsWith($"/ {database}", state.WorkingDatabase);
+            var saved = await File.ReadAllTextAsync(pointer);
+            Assert.Contains("\"sqlserver\"", saved);
+            Assert.DoesNotContain(settings.Password, saved);
+
+            // GEMI lit et écrit maintenant dans SQL Server ; gemi.db ne bouge plus.
+            Assert.Equal(people, await host.ScalarAsync<long>("SELECT COUNT(*) FROM personnel"));
+            Assert.Equal(1, await host.ScalarAsync<long>("SELECT COUNT(*) FROM audit_logs WHERE action = 'SQLSERVER_MIGRATION'"));
+            var after = await TestData.PersonAsync(host, lastName: "Après bascule");
+            await using (var server = new SqlConnection(Target(database).ConnectionString()))
+            {
+                Assert.Equal(1, await server.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM personnel WHERE id = @after", new { after }));
+            }
+            await using (var file = new SqliteConnection($"Data Source={host.Database.FilePath};Pooling=False"))
+            {
+                Assert.Equal(0L, await file.ExecuteScalarAsync<long>("SELECT COUNT(*) FROM personnel WHERE id = @after", new { after }));
+            }
+
+            var changed = await Assert.ThrowsAsync<BusinessRuleException>(() => staleSession.InTransactionAsync(() =>
+                staleSession.ExecuteAsync("UPDATE personnel SET last_name = 'perdu' WHERE id = @before", new { before })));
+            Assert.Equal(409, changed.StatusCode);
+            Assert.Contains("vient de changer", changed.Message);
+
+            // Sur SQL Server : plus de synchronisation (gemi.db est périmé), plus de nouvelle migration.
+            var sync = await Assert.ThrowsAsync<SqlServerModeException>(() => admin.RunAsync(sp => sp.GetRequiredService<ISqlServerSyncApi>().RunNowAsync()));
+            Assert.Equal(409, sync.StatusCode);
+            var twice = await Assert.ThrowsAsync<BusinessRuleException>(() => admin.RunAsync(sp => Api(sp).MigrateAsync(NewName(), true)));
+            Assert.Equal(409, twice.StatusCode);
+
+            await using (var viewer = host.As(Roles.Viewer, "viewer-id", "viewer"))
+            {
+                Assert.Equal(403, (await Assert.ThrowsAsync<BusinessRuleException>(() => viewer.RunAsync(sp => Api(sp).SwitchBackToSqliteAsync()))).StatusCode);
+            }
+
+            // Retour : gemi.db est reconstruit depuis SQL Server, l'ancien est gardé dans les sauvegardes.
+            var back = await admin.RunAsync(sp => Api(sp).SwitchBackToSqliteAsync());
+            Assert.False(engine.IsSqlServer);
+            Assert.Equal(database, back.SqlServerDatabase);
+            Assert.True(File.Exists(back.PreviousDatabaseBackup));
+            Assert.Contains("\"sqlite\"", await File.ReadAllTextAsync(pointer));
+            Assert.Equal(1, await host.ScalarAsync<long>("SELECT COUNT(*) FROM personnel WHERE id = @after", new { after }));
+            Assert.Equal("Avant bascule", await host.ScalarAsync<string>("SELECT last_name FROM personnel WHERE id = @before", new { before }));
+            Assert.Equal(1, await host.ScalarAsync<long>("SELECT COUNT(*) FROM audit_logs WHERE action = 'SQLSERVER_SWITCH_BACK_TO_SQLITE'"));
+            await using (var previous = new SqliteConnection($"Data Source={back.PreviousDatabaseBackup};Mode=ReadOnly;Pooling=False"))
+            {
+                Assert.Equal(0L, await previous.ExecuteScalarAsync<long>("SELECT COUNT(*) FROM personnel WHERE id = @after", new { after }));
+            }
+            Assert.False((await admin.RunAsync(sp => Api(sp).GetStateAsync())).WorkingOnSqlServer);
+            Assert.Equal(409, (await Assert.ThrowsAsync<BusinessRuleException>(() => admin.RunAsync(sp => Api(sp).SwitchBackToSqliteAsync()))).StatusCode);
+            // La base SQL Server reste en place (rien n'est supprimé chez l'utilisateur).
+            Assert.Equal(1, await MasterScalarAsync("SELECT COUNT(*) FROM sys.databases WHERE name = @database", new { database }));
         }
         finally
         {

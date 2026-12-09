@@ -32,30 +32,35 @@ public static class SqlServerMigrator
 {
     private const int BatchSize = 5000;
     private const int CommandTimeoutSeconds = 600;
-    private static int _running;
+    /// <summary>Migrations en cours, par base SQLite source : un double clic ne lance pas deux copies de la même base.</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> Running = new();
 
-    public static bool IsRunning => Volatile.Read(ref _running) == 1;
+    public static bool IsRunning => !Running.IsEmpty;
 
     public static bool IsValidDatabaseName(string? name) => name is not null && Regex.IsMatch(name, "^[A-Za-z][A-Za-z0-9_]{0,99}$");
 
-    public static async Task<MigrationReport> RunAsync(string sqliteConnectionString, SqlServerSettings target)
+    /// <param name="whileLocked">
+    /// Appelé une fois la copie vérifiée, pendant que gemi.db est encore réservé en écriture (bascule de la base de
+    /// travail) : aucune saisie ne peut se glisser entre la copie et la bascule. Une erreur annule la migration.
+    /// </param>
+    public static async Task<MigrationReport> RunAsync(string sqliteConnectionString, SqlServerSettings target, Func<MigrationReport, Task>? whileLocked = null)
     {
         if (!IsValidDatabaseName(target.DatabaseName))
         {
             throw new MigrationFailedException("Nom de base invalide : lettres, chiffres et « _ » seulement, en commençant par une lettre.");
         }
-        if (Interlocked.Exchange(ref _running, 1) == 1) throw new MigrationFailedException("Une migration est déjà en cours.");
+        if (!Running.TryAdd(sqliteConnectionString, 0)) throw new MigrationFailedException("Une migration est déjà en cours.");
         try
         {
-            return await RunCoreAsync(sqliteConnectionString, target);
+            return await RunCoreAsync(sqliteConnectionString, target, whileLocked);
         }
         finally
         {
-            Volatile.Write(ref _running, 0);
+            Running.TryRemove(sqliteConnectionString, out _);
         }
     }
 
-    private static async Task<MigrationReport> RunCoreAsync(string sqliteConnectionString, SqlServerSettings target)
+    private static async Task<MigrationReport> RunCoreAsync(string sqliteConnectionString, SqlServerSettings target, Func<MigrationReport, Task>? whileLocked)
     {
         var watch = Stopwatch.StartNew();
         var warnings = new List<string>();
@@ -64,6 +69,7 @@ public static class SqlServerMigrator
 
         var expected = new Dictionary<string, List<string>>();
         var tables = new List<MigrationTableReport>();
+        MigrationReport report;
         try
         {
             await using var sqlite = new SqliteConnection(sqliteConnectionString);
@@ -89,6 +95,7 @@ public static class SqlServerMigrator
                 await transaction.CommitAsync();
             }
 
+            var refused = new List<WorkingForeignKey>();
             // Clés étrangères après la validation : une clé refusée par SQL Server (erreur 1785) annule toute la transaction
             // en cours, elles sont donc créées une à une. En cas d'échec, CleanUpAsync retire ce qui a été créé.
             await using (var server = new SqlConnection(target.ConnectionString()))
@@ -102,10 +109,17 @@ public static class SqlServerMigrator
                     }
                     catch (SqlException error) when (error.Number is 1785 or 1750 && fk.OnDelete != "NO ACTION")
                     {
-                        // SQL Server refuse les chemins de cascade multiples ou cycliques (erreur 1785) : la clé est créée sans action.
+                        // SQL Server refuse les chemins de cascade multiples ou cycliques (erreur 1785) : la clé est créée
+                        // sans action, et l'action est faite par un déclencheur sur la table parente (ci-dessous).
                         await ExecuteAsync(server, null, SqlServerWorkingSchema.CreateForeignKeySql(fk, withAction: false));
-                        warnings.Add($"{fk.Table}.{string.Join(",", fk.Columns)} → {fk.RefTable} : ON DELETE {fk.OnDelete} refusé par SQL Server (chemin de cascade multiple), clé créée sans action.");
+                        refused.Add(fk);
+                        warnings.Add($"{fk.Table}.{string.Join(",", fk.Columns)} → {fk.RefTable} : ON DELETE {fk.OnDelete} refusé par SQL Server (chemin de cascade multiple), reproduit par un déclencheur.");
                     }
+                }
+
+                foreach (var trigger in SqlServerWorkingSchema.DeleteActionTriggers(refused))
+                {
+                    await ExecuteAsync(server, null, trigger);
                 }
             }
 
@@ -119,19 +133,19 @@ public static class SqlServerMigrator
                     tables.Add(new MigrationTableReport(table.Name, wanted.Count, actual.Count, actual.SequenceEqual(wanted, StringComparer.Ordinal)));
                 }
             }
+
+            report = new MigrationReport(ServerLabel(target), database, createdDatabase, tables, warnings, watch.Elapsed);
+            if (!report.Identical)
+            {
+                var different = string.Join(", ", tables.Where(t => !t.Identical).Select(t => t.Table));
+                throw new MigrationFailedException($"Vérification échouée : les données relues dans SQL Server diffèrent pour {different}. La base SQL Server a été retirée.");
+            }
+            if (whileLocked is not null) await whileLocked(report);
         }
         catch (Exception error)
         {
             await CleanUpAsync(target, createdDatabase);
             throw error is MigrationFailedException ? error : new MigrationFailedException(Describe(error), error);
-        }
-
-        var report = new MigrationReport(ServerLabel(target), database, createdDatabase, tables, warnings, watch.Elapsed);
-        if (!report.Identical)
-        {
-            await CleanUpAsync(target, createdDatabase);
-            var different = string.Join(", ", tables.Where(t => !t.Identical).Select(t => t.Table));
-            throw new MigrationFailedException($"Vérification échouée : les données relues dans SQL Server diffèrent pour {different}. La base SQL Server a été retirée.");
         }
         return report;
     }
@@ -154,8 +168,10 @@ public static class SqlServerMigrator
                     $"CREATE DATABASE {SqlServerWorkingSchema.Bracket(target.DatabaseName)} COLLATE {SqlServerWorkingSchema.Collation};", connection)
                 { CommandTimeout = CommandTimeoutSeconds };
                 await create.ExecuteNonQueryAsync();
+                // Lectures sans blocage, et instantanés cohérents pour les sauvegardes (SqlServerToSqlite).
                 await using var snapshot = new SqlCommand(
-                    $"ALTER DATABASE {SqlServerWorkingSchema.Bracket(target.DatabaseName)} SET READ_COMMITTED_SNAPSHOT ON;", connection)
+                    $"ALTER DATABASE {SqlServerWorkingSchema.Bracket(target.DatabaseName)} SET READ_COMMITTED_SNAPSHOT ON; " +
+                    $"ALTER DATABASE {SqlServerWorkingSchema.Bracket(target.DatabaseName)} SET ALLOW_SNAPSHOT_ISOLATION ON;", connection)
                 { CommandTimeout = CommandTimeoutSeconds };
                 await snapshot.ExecuteNonQueryAsync();
                 return true;
@@ -171,6 +187,10 @@ public static class SqlServerMigrator
             throw new MigrationFailedException(
                 $"La base SQL Server « {target.DatabaseName} » contient déjà {tableCount} table(s). Choisissez un autre nom : la migration ne remplace jamais une base existante.");
         }
+        await using var allowSnapshot = new SqlCommand(
+            $"ALTER DATABASE {SqlServerWorkingSchema.Bracket(target.DatabaseName)} SET ALLOW_SNAPSHOT_ISOLATION ON;", targetConnection)
+        { CommandTimeout = CommandTimeoutSeconds };
+        await allowSnapshot.ExecuteNonQueryAsync();
         return false;
     }
 

@@ -62,6 +62,27 @@ public static class OfflineDatabaseTool
         return target;
     }
 
+    /// <summary>
+    /// Même sauvegarde quand GEMI travaille sur SQL Server : la base de travail est exportée dans un fichier .db
+    /// (format de gemi.db), contrôlé, qu'une restauration ou un retour à SQLite peut reprendre.
+    /// </summary>
+    public static async Task<string> BackupFromSqlServerAsync(string sqlServerConnectionString, string backupDirectory, string prefix = "logeci-daily-")
+    {
+        Directory.CreateDirectory(backupDirectory);
+        var target = Path.Combine(backupDirectory, $"{prefix}{Stamp()}.db");
+        await MigrationSqlServer.SqlServerToSqlite.ExportAsync(sqlServerConnectionString, target);
+        await using (var check = new SqliteConnection(ReadOnly(target)))
+        {
+            await check.OpenAsync();
+            if (await check.ExecuteScalarAsync<string>("PRAGMA integrity_check") != "ok")
+            {
+                throw new BusinessRuleException("Contrôle d’intégrité de la sauvegarde échoué.", 500);
+            }
+        }
+        SqliteConnection.ClearAllPools();
+        return target;
+    }
+
     private static async Task CopyAsync(string source, string target)
     {
         await using (var from = new SqliteConnection(ReadWrite(source)))

@@ -1,5 +1,6 @@
 using System.Text;
 using GEMI.Modules.Identite.Core.Maintenance;
+using GEMI.Modules.Identite.Core.MigrationSqlServer;
 using GEMI.SharedKernel.Hosting;
 using GEMI.SharedKernel.Persistence;
 
@@ -32,9 +33,17 @@ public static class CommandLineTools
             SqliteDatabase.EnsureEngine();
             var database = SqliteDatabase.FilePath(configuration, environment);
             var backups = await OfflineDatabaseTool.ResolveBackupDirectoryAsync(database, configuration["BackupDirectory"]);
+            // Base de travail SQL Server (bascule faite par l'administrateur) : gemi.db n'est plus à jour.
+            var sqlServer = new DatabaseEngineStore(configuration, environment).Read();
 
             if (args.Contains("--backup"))
             {
+                if (sqlServer is not null)
+                {
+                    var exported = await OfflineDatabaseTool.BackupFromSqlServerAsync(DatabaseEngineSource.SqlServerConnectionString(sqlServer), backups);
+                    Console.WriteLine($"Sauvegarde de la base SQL Server {sqlServer.DatabaseName} terminée : {exported}");
+                    return 0;
+                }
                 var file = await OfflineDatabaseTool.BackupAsync(database, backups);
                 Console.WriteLine($"Sauvegarde terminée : {file}");
                 return 0;
@@ -45,6 +54,11 @@ public static class CommandLineTools
             if (string.IsNullOrWhiteSpace(source) || source.StartsWith("--", StringComparison.Ordinal))
             {
                 Console.WriteLine("Usage : GEMI.exe --restore chemin\\sauvegarde.db");
+                return 1;
+            }
+            if (sqlServer is not null)
+            {
+                Console.WriteLine($"GEMI travaille sur la base SQL Server {sqlServer.DatabaseName} : revenez d'abord à SQLite (Paramètres › SQL Server) pour restaurer une sauvegarde .db.");
                 return 1;
             }
             var port = ConnectionSettings.Load(configuration, environment)?.Port ?? UrlPort(configuration["Urls"]);

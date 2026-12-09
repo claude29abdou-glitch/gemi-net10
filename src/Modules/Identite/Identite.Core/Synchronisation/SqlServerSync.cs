@@ -219,14 +219,25 @@ public sealed partial class SyncConfigStore(IDbSession db)
 /// </summary>
 public sealed class SqlServerSyncRunner(
     SyncConfigStore store, DatabaseAdministration administration, IAuditLog audit,
-    IConfiguration configuration, IHostEnvironment environment)
+    IConfiguration configuration, IHostEnvironment environment, DatabaseEngine engine)
 {
-    private static int _running;
+    /// <summary>Synchronisations (ou bascules) en cours, par fichier gemi.db.</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> Running = new(StringComparer.OrdinalIgnoreCase);
+
+    private string DatabaseKey => Path.GetFullPath(SqliteDatabase.FilePath(configuration, environment));
+
+    /// <summary>
+    /// Réserve gemi.db pour une bascule de base de travail : aucune synchronisation ne peut démarrer ni être en cours.
+    /// false : une synchronisation est en cours.
+    /// </summary>
+    internal static bool TryReserve(string databasePath) => Running.TryAdd(Path.GetFullPath(databasePath), 0);
+
+    internal static void Release(string databasePath) => Running.TryRemove(Path.GetFullPath(databasePath), out _);
 
     /// <summary>Permet aux tests de remplacer SQL Server par une imitation.</summary>
     public Func<SqlServerSettings, ISyncRemote> RemoteFactory { get; set; } = settings => new SqlServerSyncRemote(settings);
 
-    public static bool IsRunning => Volatile.Read(ref _running) == 1;
+    public static bool IsRunning => !Running.IsEmpty;
 
     /// <summary>friendlySyncError : message compréhensible pour les erreurs de connexion courantes.</summary>
     public static string FriendlyError(Exception error)
@@ -249,9 +260,12 @@ public sealed class SqlServerSyncRunner(
     /// <summary>runConfiguredSync. <paramref name="origin"/> : manual ou auto.</summary>
     public async Task<(SyncSummary Summary, string Message)> RunAsync(string? userId = null, string? forcedDirection = null, string origin = "manual")
     {
+        // Sur SQL Server, gemi.db n'est plus la base de travail : la synchroniser enverrait des données périmées.
+        if (engine.IsSqlServer) throw new SqlServerModeException("Synchronisation SQLite ↔ SQL Server");
         var config = await store.GetWithSecretAsync() ?? throw new BusinessRuleException("Configurez d’abord la connexion SQL Server.");
         if (!config.Enabled) throw new BusinessRuleException("La synchronisation est désactivée dans les paramètres.");
-        if (Interlocked.CompareExchange(ref _running, 1, 0) != 0) throw new BusinessRuleException("Une synchronisation est déjà en cours.", 409);
+        var key = DatabaseKey;
+        if (!Running.TryAdd(key, 0)) throw new BusinessRuleException("Une synchronisation est déjà en cours.", 409);
 
         var direction = forcedDirection ?? config.Direction;
         string? backupPath = null;
@@ -298,7 +312,7 @@ public sealed class SqlServerSyncRunner(
         }
         finally
         {
-            Volatile.Write(ref _running, 0);
+            Running.TryRemove(key, out _);
         }
     }
 }
@@ -314,7 +328,8 @@ public sealed class SyncFailedException(string message, string? backupPath, Exce
 /// Synchronisation automatique (ex-lib/sync/auto-sync.js) : seul le PC administrateur synchronise sa base
 /// de travail avec SQL Server, dans les deux sens, 20 s après le démarrage puis toutes les N minutes (connection.json).
 /// </summary>
-internal sealed class AutoSyncService(IServiceScopeFactory scopes, IConfiguration configuration, IHostEnvironment environment, ILogger<AutoSyncService> logger)
+internal sealed class AutoSyncService(
+    IServiceScopeFactory scopes, IConfiguration configuration, IHostEnvironment environment, DatabaseEngine engine, ILogger<AutoSyncService> logger)
     : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -328,7 +343,8 @@ internal sealed class AutoSyncService(IServiceScopeFactory scopes, IConfiguratio
                 var connection = ConnectionSettings.Load(configuration, environment);
                 try
                 {
-                    if (connection?.Mode is "server" or "sqlserver")
+                    // Base de travail sur SQL Server : plus rien à synchroniser.
+                    if (connection?.Mode is "server" or "sqlserver" && !engine.IsSqlServer)
                     {
                         await using var scope = scopes.CreateAsyncScope();
                         var store = scope.ServiceProvider.GetRequiredService<SyncConfigStore>();

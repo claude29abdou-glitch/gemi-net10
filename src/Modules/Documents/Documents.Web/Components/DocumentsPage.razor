@@ -133,7 +133,8 @@
     @* CREATE DOCUMENT MODAL *@
     @if (formSeed is not null && references is not null)
     {
-        <DocumentFormModal @key="formVersion" Seed="formSeed" References="references" OnClose="CloseForm" OnSaved="OnFormSaved" OnError="OnFormError" />
+        <DocumentFormModal @key="formVersion" Seed="formSeed" References="references" OnClose="CloseForm" OnSaved="OnFormSaved" OnError="OnFormError"
+                           OnUseC12="CloneC12Async" OnPreviewC12="doc => previewDoc = doc" OnEditC12="EditC12Async" />
     }
 
     @* MODAL: SECURE DELETION *@

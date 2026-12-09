@@ -74,6 +74,28 @@
                     @L.T("documents.clonedHelp", new { number = Seed.CloneNumber ?? "" })
                 </div>
             }
+            @if (form.Type == "C12" && editingC12 is null && sourceDistribution is null && form.CloneFromDocumentId.Length == 0)
+            {
+                <div class="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5">
+                    <span class="inline-flex items-center gap-2 text-xs font-bold text-slate-800">
+                        <Icon Name="Copy" Class="h-4 w-4 text-teal-700" />
+                        @(isAr ? "الانطلاق من سند C12 سابق (اختياري)" : "Partir d’un ancien C12 (optionnel)")
+                    </span>
+                    <div class="min-w-[18rem] flex-1">
+                        <SearchSelect Options="PastC12Options()" Value="" ValueChanged="UsePastC12Async" IsAr="isAr" AllowEmpty="false"
+                                      Placeholder="@(pastC12 is null ? (isAr ? "جاري التحميل…" : "Chargement…") : (isAr ? "اختر سند توزيع أو استرجاع" : "Choisir un C12 de distribution ou de réintégration"))"
+                                      SearchPlaceholder="@(isAr ? "رقم، شخص، رقم التسجيل…" : "Numéro, personne, matricule…")"
+                                      NoResultLabel="@(isAr ? "لا يوجد سند" : "Aucun C12")" />
+                    </div>
+                    <span class="text-[11px] text-slate-600">@(isAr ? "تُنسخ البيانات ويُمنح رقم جديد." : "Les données sont reprises ; un nouveau numéro est attribué.")</span>
+                </div>
+            }
+            @if (clonedDroppedEquipment > 0)
+            {
+                <div class="mb-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs font-semibold text-amber-900">
+                    @(isAr ? $"{clonedDroppedEquipment} عتاد من السند الأصلي لم يعد متاحاً لهذه الحركة ولم يُدرج." : $"{clonedDroppedEquipment} matériel(s) du C12 d’origine ne sont plus disponibles pour ce mouvement : ils n’ont pas été repris.")
+                </div>
+            }
             <form @onsubmit="SubmitAsync" class="@($"grid grid-cols-1 gap-x-4 gap-y-3 md:grid-cols-2 {(form.Type == "C12" ? "xl:grid-cols-4 xl:grid-flow-row-dense" : "")}")">
                 <div>
                     <label class="block text-xs font-bold text-slate-700 mb-1">@L.T("documents.documentType")</label>
@@ -341,9 +363,9 @@
                     <select value="@form.SourcePersonnelId" @onchange="OnSourcePersonChanged"
                             class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-900">
                         <option value="">@L.T("documents.selectCurrentHolder")</option>
-                        @foreach (var person in ActivePersonnel)
+                        @foreach (var person in ActivePersonnel.OrderByDescending(p => HeldCount(p.Id) > 0))
                         {
-                            <option value="@person.Id">@PersonLabel(person)</option>
+                            <option value="@person.Id">@HolderLabel(person)</option>
                         }
                     </select>
                 </div>
@@ -355,13 +377,56 @@
                 <select value="@form.PersonnelId" @onchange="OnPersonChanged"
                         class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-900">
                     <option value="">@L.T("documents.selectPerson")</option>
-                    @foreach (var person in EligiblePersonnel)
+                    @foreach (var person in form.MovementKind == "restitution" ? EligiblePersonnel.OrderByDescending(p => HeldCount(p.Id) > 0) : EligiblePersonnel)
                     {
-                        <option value="@person.Id">@PersonLabel(person)</option>
+                        <option value="@person.Id">@(form.MovementKind == "restitution" ? HolderLabel(person) : PersonLabel(person))</option>
                     }
                 </select>
                 <p class="text-[11px] text-slate-600 mt-1">@L.T("documents.personFilterHelp")</p>
             </div>
+            @if (form.MovementKind == "reassignment" && form.SourcePersonnelId.Length > 0)
+            {
+                var personDocs = SourcePersonC12();
+                <div class="sm:col-span-2 rounded-xl border border-slate-200 bg-white p-3">
+                    <p class="mb-2 text-xs font-bold text-slate-800">
+                        @(isAr ? "سندات C12 الخاصة بالحائز الحالي" : "C12 du détenteur actuel") (@personDocs.Count)
+                    </p>
+                    @if (pastC12 is null)
+                    {
+                        <p class="text-[11px] text-slate-600">@(isAr ? "جاري التحميل…" : "Chargement…")</p>
+                    }
+                    else if (personDocs.Count == 0)
+                    {
+                        <p class="text-[11px] text-slate-600">@(isAr ? "لا يوجد سند C12 لهذا الشخص." : "Aucun C12 pour cette personne.")</p>
+                    }
+                    else
+                    {
+                        <ul class="max-h-40 divide-y divide-slate-100 overflow-y-auto">
+                            @foreach (var doc in personDocs)
+                            {
+                                <li class="flex items-center justify-between gap-2 py-1.5 text-xs">
+                                    <span class="min-w-0 truncate">
+                                        <b class="font-mono">@doc.DisplayNumber</b>
+                                        <span class="text-slate-600"> · @doc.IssuedAt.ToString("dd/MM/yyyy") · @C12KindLabel(doc) · @doc.Items.Count(i => !string.IsNullOrEmpty(i.EquipmentId)) @(isAr ? "عتاد" : "matériel(s)")</span>
+                                    </span>
+                                    <span class="flex shrink-0 gap-1">
+                                        <button type="button" @onclick="() => OnPreviewC12.InvokeAsync(doc)"
+                                                class="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 px-2 py-1 font-bold text-teal-800 hover:bg-teal-100"
+                                                title="@(isAr ? "معاينة السند" : "Voir le C12")">
+                                            <Icon Name="Eye" Class="h-3.5 w-3.5" /><span>@(isAr ? "معاينة" : "Voir")</span>
+                                        </button>
+                                        <button type="button" @onclick="() => OnEditC12.InvokeAsync(doc)"
+                                                class="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2 py-1 font-bold text-slate-800 hover:bg-slate-100"
+                                                title="@(isAr ? "تعديل هذا السند (تُغلق الاستمارة الحالية)" : "Modifier ce C12 (ferme le formulaire en cours)")">
+                                            <Icon Name="Edit3" Class="h-3.5 w-3.5" /><span>@(isAr ? "تعديل" : "Modifier")</span>
+                                        </button>
+                                    </span>
+                                </li>
+                            }
+                        </ul>
+                    }
+                </div>
+            }
             <div class="@(form.MovementKind == "reassignment" ? "" : "sm:col-span-2")">
                 <label class="block text-xs font-bold text-slate-700 mb-1">@L.T("documents.movementReason")</label>
                 <input @bind="form.MovementReason" placeholder="@L.T("documents.movementReasonPlaceholder")"

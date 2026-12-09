@@ -39,6 +39,14 @@ public partial class DocumentFormModal
     [Parameter] public EventCallback OnClose { get; set; }
     [Parameter] public EventCallback<DocumentActionResult> OnSaved { get; set; }
     [Parameter] public EventCallback<string> OnError { get; set; }
+    /// <summary>Créer un nouveau C12 à partir d'un ancien (données reprises, nouveau numéro).</summary>
+    [Parameter] public EventCallback<DocumentRow> OnUseC12 { get; set; }
+    [Parameter] public EventCallback<DocumentRow> OnPreviewC12 { get; set; }
+    [Parameter] public EventCallback<DocumentRow> OnEditC12 { get; set; }
+
+    private IReadOnlyList<DocumentRow>? pastC12;
+    private bool pastC12Loading;
+    private int clonedDroppedEquipment;
 
     private DocumentForm form = new();
     private EditingC12? editingC12;
@@ -78,8 +86,89 @@ public partial class DocumentFormModal
         pickerUnits = References.Units
             .Select(u => new PickerUnit(u.Id, u.Code, u.Name, u.NameFr, u.NameAr, u.ParentId, u.IsActive, u.IsAccountingEntity)).ToList();
         if (c12Scope == "consumables") activeTab = "consumables";
+        PruneClonedEquipment();
         await LoadReintegrableAsync();
         await CheckNumberNowAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // La liste des anciens C12 (reprise, réaffectation) arrive après l'ouverture de la fenêtre.
+        if (!firstRender || form.Type != "C12") return;
+        await EnsurePastC12Async();
+        StateHasChanged();
+    }
+
+    private async Task EnsurePastC12Async()
+    {
+        if (pastC12 is not null || pastC12Loading) return;
+        pastC12Loading = true;
+        try
+        {
+            var all = new List<DocumentRow>();
+            for (var p = 1; p <= 40; p++)
+            {
+                var result = await Dispatcher.QueryAsync(new GetDocumentsQuery(new DocumentFilter(Type: "C12", Page: p, PageSize: 50)));
+                all.AddRange(result.Documents);
+                if (result.Documents.Count == 0 || all.Count >= result.Total) break;
+            }
+            pastC12 = all.Where(d => d.Status != "Cancelled").ToList();
+        }
+        catch (Exception)
+        {
+            pastC12 = [];
+        }
+        finally
+        {
+            pastC12Loading = false;
+        }
+    }
+
+    /// <summary>Copie d'un ancien C12 : le matériel qui n'est plus disponible pour ce mouvement est retiré du panier.</summary>
+    private void PruneClonedEquipment()
+    {
+        if (form.CloneFromDocumentId.Length == 0 || sourceDistribution is not null || editingC12 is not null) return;
+        var eligible = EligibleEquipment().Select(e => e.Id).ToHashSet();
+        var kept = form.EquipmentIds.Where(eligible.Contains).ToList();
+        clonedDroppedEquipment = form.EquipmentIds.Count - kept.Count;
+        form.EquipmentIds = kept;
+        foreach (var id in form.EquipmentComponentsSelection.Keys.Where(k => !eligible.Contains(k)).ToList())
+            form.EquipmentComponentsSelection.Remove(id);
+    }
+
+    private string C12KindLabel(DocumentRow doc) => doc.IsRestitution
+        ? (isAr ? "استرجاع" : "Réintégration")
+        : doc.IsReassignment ? (isAr ? "إعادة تخصيص" : "Réaffectation") : (isAr ? "توزيع" : "Distribution");
+
+    private string C12PersonLabel(DocumentRow doc) => isAr
+        ? DocumentView.First(doc.PersonnelFullNameAr, $"{doc.PersonnelLastName} {doc.PersonnelFirstName}".Trim()) ?? ""
+        : $"{doc.PersonnelLastName} {doc.PersonnelFirstName}".Trim();
+
+    private IReadOnlyList<ChoiceOption> PastC12Options() => (pastC12 ?? [])
+        .Select(d => new ChoiceOption(d.Id,
+            $"{d.DisplayNumber} · {C12KindLabel(d)} · {C12PersonLabel(d)}",
+            d.IssuedAt.ToString("dd/MM/yyyy"),
+            $"{d.DisplayNumber} {d.Title} {C12PersonLabel(d)} {d.PersonnelMatricule} {C12KindLabel(d)}"))
+        .ToList();
+
+    private async Task UsePastC12Async(string id)
+    {
+        var doc = pastC12?.FirstOrDefault(d => d.Id == id);
+        if (doc is not null) await OnUseC12.InvokeAsync(doc);
+    }
+
+    /// <summary>Réaffectation : C12 qui concernent le détenteur actuel (le plus récent d'abord).</summary>
+    private List<DocumentRow> SourcePersonC12() => form.SourcePersonnelId.Length == 0 ? [] : (pastC12 ?? [])
+        .Where(d => d.PersonnelId == form.SourcePersonnelId || d.Snapshot.Node("source_personnel")["id"] == form.SourcePersonnelId)
+        .OrderByDescending(d => d.IssuedAt).ToList();
+
+    /// <summary>Nombre de matériels détenus actuellement par une personne.</summary>
+    private int HeldCount(string personId) => References.Equipment.Count(e => e.CurrentAssignmentPersonnelId == personId);
+
+    private string HolderLabel(FormPerson p)
+    {
+        var count = HeldCount(p.Id);
+        return count == 0 ? PersonLabel(p) : $"{PersonLabel(p)} — {count} {(isAr ? "عتاد" : "matériel(s)")}";
     }
 
     public void Dispose() => numberDelay?.Cancel();
@@ -268,12 +357,21 @@ public partial class DocumentFormModal
         };
     }).ToList();
 
-    /// <summary>Distribution : unités comptables qui ont du matériel disponible alors que l'unité choisie n'en a pas.</summary>
+    /// <summary>Unités comptables qui ont du matériel pour ce mouvement alors que l'unité choisie n'en a pas.</summary>
     private List<(string Id, string Label, int Count)> OtherUnitsWithStock()
     {
-        if (form.MovementKind is "restitution" or "reassignment" || form.SourceUnitId.Length == 0) return [];
+        if (form.SourceUnitId.Length == 0) return [];
+        var holder = form.MovementKind switch
+        {
+            "restitution" => form.PersonnelId,
+            "reassignment" => form.SourcePersonnelId,
+            _ => null,
+        };
+        if (holder == "") return [];
         return References.Equipment
-            .Where(e => e.LogisticState == "InStock" && string.IsNullOrEmpty(e.CurrentAssignmentPersonnelId)
+            .Where(e => (holder is null
+                    ? e.LogisticState == "InStock" && string.IsNullOrEmpty(e.CurrentAssignmentPersonnelId)
+                    : e.CurrentAssignmentPersonnelId == holder)
                 && !string.IsNullOrEmpty(e.AccountingUnitId) && e.AccountingUnitId != form.SourceUnitId
                 && (c12CategoryId.Length == 0 || e.CategoryId == c12CategoryId))
             .GroupBy(e => e.AccountingUnitId!)

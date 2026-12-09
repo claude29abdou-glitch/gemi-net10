@@ -103,7 +103,20 @@ builder.Services.AddControllersWithViews(options =>
         options.Filters.Add(new AuthorizeFilter(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build()));
     })
     .AddGemiModuleParts();
-builder.Services.AddServerSideBlazor(options => options.DetailedErrors = builder.Environment.IsDevelopment());
+// Réseau local et onglets en arrière-plan (le navigateur y ralentit les minuteries) : le serveur attend le poste plus
+// longtemps avant de couper (2 min au lieu de 30 s) et garde l'écran en mémoire 30 min après une coupure (veille,
+// câble, Wi-Fi), pour qu'il reprenne là où il en était au lieu d'afficher « Rejoining the server ».
+builder.Services.AddServerSideBlazor(options =>
+    {
+        options.DetailedErrors = builder.Environment.IsDevelopment();
+        options.DisconnectedCircuitRetentionPeriod = TimeSpan.FromMinutes(30);
+    })
+    .AddHubOptions(options =>
+    {
+        options.ClientTimeoutInterval = TimeSpan.FromMinutes(2);
+        options.HandshakeTimeout = TimeSpan.FromSeconds(30);
+        options.KeepAliveInterval = TimeSpan.FromSeconds(15);
+    });
 builder.Services.AddScoped<CircuitHandler, CircuitContextHandler>();
 
 builder.Services.AddSingleton<GEMI.Web.DataMigration.SqliteImporter>();

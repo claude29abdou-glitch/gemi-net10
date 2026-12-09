@@ -21,3 +21,5 @@ diagnostic.txt
 publish/
 packages-offline/
 _transfert_claude/
+
+tests/ui/node_modules/

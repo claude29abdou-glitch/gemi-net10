@@ -23,7 +23,7 @@ public sealed class ConsumablesController(IDispatcher dispatcher) : Controller
         var data = await dispatcher.QueryAsync(new GetConsumablesPageQuery(filter));
         var language = lang == "ar" ? "ar" : "fr";
         var (headers, rows) = ConsumablesView.ReportRows(data.Movements, language);
-        var file = $"LOGECI-Consommables-{DateTime.UtcNow:yyyy-MM-dd}.xlsx";
+        var file = $"SIGMAT-Consommables-{DateTime.UtcNow:yyyy-MM-dd}.xlsx";
         return File(ExcelTable.Build(language == "ar" ? "الاستهلاك" : "Consommation", headers, rows), ExcelTable.XlsxMime, file);
     }
 
@@ -33,15 +33,15 @@ public sealed class ConsumablesController(IDispatcher dispatcher) : Controller
     {
         var (headers, rows) = ConsumablesView.ImportTemplate();
         return File(ExcelTable.Build("نموذج_استيراد_المستهلكات", headers, rows.Select(r => (IReadOnlyList<object?>)r.Cast<object?>().ToList())),
-            ExcelTable.XlsxMime, "LOGECI_Modele_Import_Consommables.xlsx");
+            ExcelTable.XlsxMime, "SIGMAT_Modele_Import_Consommables.xlsx");
     }
 
     [HttpGet("/consumables/import/template.docx")]
     public IActionResult ImportTemplateWord(string? lang)
     {
         var (headers, rows) = ConsumablesView.ImportTemplate();
-        var title = lang == "ar" ? "نموذج استيراد المواد المستهلكة (LOGECI)" : "Modèle d'importation des consommables (LOGECI)";
+        var title = lang == "ar" ? "نموذج استيراد المواد المستهلكة (SIGMAT)" : "Modèle d'importation des consommables (SIGMAT)";
         var text = rows.Select(r => (IReadOnlyList<string>)r.Select(v => Convert.ToString(v, System.Globalization.CultureInfo.InvariantCulture) ?? "").ToList());
-        return File(ImportFiles.WordTable(headers, text, title), ImportFiles.DocxMime, "LOGECI_Modele_Import_Consommables.docx");
+        return File(ImportFiles.WordTable(headers, text, title), ImportFiles.DocxMime, "SIGMAT_Modele_Import_Consommables.docx");
     }
 }

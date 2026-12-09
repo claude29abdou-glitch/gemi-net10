@@ -361,8 +361,8 @@
                     <h3 class="font-black">@Tr("Sauvegarde automatique et procédure de restauration", "النسخ التلقائي والاسترجاع")</h3>
                     <p class="mt-2 text-xs leading-relaxed">
                         @(L.IsAr
-                            ? $"ما دام GEMI مشغلاً تُنشأ نسخة احتياطية تلقائياً مرة كل يوم (ملفات logeci-auto-AAAA-MM-JJ.db) في المجلد أعلاه، ويُحتفظ بآخر {stats?.AutoBackup?.Keep ?? 30} نسخة. لاسترجاع ملف استعمل زر « استرجاع نسخة احتياطية » أعلاه. تُحفظ نسخة سلامة قبل الاستبدال."
-                            : $"Tant que GEMI est lancé, une sauvegarde est créée automatiquement une fois par jour (fichiers logeci-auto-AAAA-MM-JJ.db) dans le dossier ci-dessus ; les {stats?.AutoBackup?.Keep ?? 30} plus récentes sont conservées. Pour restaurer un fichier, utilisez le bouton « Restaurer une sauvegarde » ci-dessus. Une copie de sécurité est créée avant le remplacement.")
+                            ? $"ما دام SIGMAT مشغلاً تُنشأ نسخة احتياطية تلقائياً مرة كل يوم (ملفات logeci-auto-AAAA-MM-JJ.db) في المجلد أعلاه، ويُحتفظ بآخر {stats?.AutoBackup?.Keep ?? 30} نسخة. لاسترجاع ملف استعمل زر « استرجاع نسخة احتياطية » أعلاه. تُحفظ نسخة سلامة قبل الاستبدال."
+                            : $"Tant que SIGMAT est lancé, une sauvegarde est créée automatiquement une fois par jour (fichiers logeci-auto-AAAA-MM-JJ.db) dans le dossier ci-dessus ; les {stats?.AutoBackup?.Keep ?? 30} plus récentes sont conservées. Pour restaurer un fichier, utilisez le bouton « Restaurer une sauvegarde » ci-dessus. Une copie de sécurité est créée avant le remplacement.")
                     </p>
                     @if (stats?.AutoBackup is { } auto)
                     {
@@ -427,8 +427,8 @@
             {
                 <div class="space-y-4">
                     <div class="rounded-xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-950">
-                        @Tr("Toutes les données actuelles seront remplacées par celles du fichier choisi (comptes utilisateurs compris). Une copie de sécurité de la base actuelle est créée automatiquement dans le dossier des sauvegardes. Après la restauration, redémarrez LOGECI.",
-                            "ستُستبدل جميع البيانات الحالية ببيانات الملف المختار (بما فيها حسابات المستخدمين). تُنشأ تلقائياً نسخة سلامة من القاعدة الحالية في مجلد النسخ الاحتياطية. بعد الاسترجاع أعد تشغيل LOGECI.")
+                        @Tr("Toutes les données actuelles seront remplacées par celles du fichier choisi (comptes utilisateurs compris). Une copie de sécurité de la base actuelle est créée automatiquement dans le dossier des sauvegardes. Après la restauration, redémarrez SIGMAT.",
+                            "ستُستبدل جميع البيانات الحالية ببيانات الملف المختار (بما فيها حسابات المستخدمين). تُنشأ تلقائياً نسخة سلامة من القاعدة الحالية في مجلد النسخ الاحتياطية. بعد الاسترجاع أعد تشغيل SIGMAT.")
                     </div>
                     <label class="block">
                         <span class="block text-xs font-bold text-slate-600 mb-1.5">@Tr("Fichier de sauvegarde (.db)", "ملف النسخة الاحتياطية (.db)")</span>
@@ -599,13 +599,13 @@
         }
         var modes = new[]
         {
-            ("local", "Monitor", Tr("Poste autonome", "جهاز مستقل"), Tr("GEMI n’est utilisé que sur ce PC.", "يُستعمل GEMI على هذا الجهاز فقط.")),
+            ("local", "Monitor", Tr("Poste autonome", "جهاز مستقل"), Tr("GEMI n’est utilisé que sur ce PC.", "يُستعمل SIGMAT على هذا الجهاز فقط.")),
             ("server", "Server", Tr("PC administrateur — partager la base (SQLite)", "جهاز المسؤول — مشاركة القاعدة (SQLite)"),
                 Tr("Ce PC garde la base de données. Les autres PC de l’intranet s’y connectent avec un navigateur.", "يحتفظ هذا الجهاز بقاعدة البيانات، وتتصل به أجهزة الشبكة الداخلية عبر المتصفح.")),
             ("client", "Laptop", Tr("Poste client — se connecter au PC administrateur", "جهاز عميل — الاتصال بجهاز المسؤول"),
-                Tr("Ce PC ouvre directement le GEMI du PC administrateur (même base, temps réel).", "يفتح هذا الجهاز GEMI الخاص بجهاز المسؤول مباشرة (نفس القاعدة وفي الوقت الحقيقي).")),
+                Tr("Ce PC ouvre directement le SIGMAT du PC administrateur (même base, temps réel).", "يفتح هذا الجهاز SIGMAT الخاص بجهاز المسؤول مباشرة (نفس القاعدة وفي الوقت الحقيقي).")),
             ("sqlserver", "Database", Tr("Synchronisé avec SQL Server", "متزامن مع SQL Server"),
-                Tr("Ce PC administrateur partage GEMI sur le réseau et synchronise sa base avec SQL Server. Les postes utilisateurs ouvrent ce PC.", "يشارك جهاز المسؤول التطبيق على الشبكة ويزامن قاعدته مع SQL Server. تتصل أجهزة المستخدمين بهذا الجهاز.")),
+                Tr("Ce PC administrateur partage SIGMAT sur le réseau et synchronise sa base avec SQL Server. Les postes utilisateurs ouvrent ce PC.", "يشارك جهاز المسؤول التطبيق على الشبكة ويزامن قاعدته مع SQL Server. تتصل أجهزة المستخدمين بهذا الجهاز.")),
         };
         var port = connectionForm.Port > 0 ? connectionForm.Port : ConnectionConfig.DefaultPort;
         var shareUrls = addresses.Select(a => $"http://{a.Address}:{port}").ToList();
@@ -613,7 +613,7 @@
             <div class="border-b border-slate-200 pb-3">
                 <h2 class="text-lg font-black text-slate-800">@Tr("Connexion & réseau (intranet)", "الاتصال والشبكة (الشبكة الداخلية)")</h2>
                 <p class="text-xs text-slate-500">
-                    @Tr("Ce réglage concerne le PC qui exécute GEMI : ", "يخص هذا الإعداد الجهاز الذي يشغّل GEMI : ")
+                    @Tr("Ce réglage concerne le PC qui exécute SIGMAT : ", "يخص هذا الإعداد الجهاز الذي يشغّل SIGMAT : ")
                     <span class="font-mono font-bold text-slate-700" dir="ltr">@Environment.MachineName</span>
                     @(listeningOnNetwork ? Tr(" — actuellement partagé sur le réseau.", " — مُشارك حالياً على الشبكة.") : Tr(" — actuellement accessible depuis ce PC seulement.", " — متاح حالياً من هذا الجهاز فقط."))
                 </p>
@@ -658,8 +658,8 @@
                             </div>
                         }
                     </div>
-                    @Hint(Tr("Donnez à ce PC une adresse IP fixe sur l’intranet, laissez-le allumé avec GEMI lancé, et créez un compte utilisateur pour chaque personne du bureau de maintenance. Autorisez GEMI dans le pare-feu Windows (réseaux privés et domaine uniquement).",
-                        "خصص لهذا الجهاز عنوان IP ثابتاً في الشبكة الداخلية، واتركه مشغلاً مع GEMI، وأنشئ حساباً لكل فرد من مكتب الصيانة. اسمح لـ GEMI في جدار حماية Windows (الشبكات الخاصة والنطاق فقط)."))
+                    @Hint(Tr("Donnez à ce PC une adresse IP fixe sur l’intranet, laissez-le allumé avec SIGMAT lancé, et créez un compte utilisateur pour chaque personne du bureau de maintenance. Autorisez SIGMAT dans le pare-feu Windows (réseaux privés et domaine uniquement).",
+                        "خصص لهذا الجهاز عنوان IP ثابتاً في الشبكة الداخلية، واتركه مشغلاً مع SIGMAT، وأنشئ حساباً لكل فرد من مكتب الصيانة. اسمح لـ SIGMAT في جدار حماية Windows (الشبكات الخاصة والنطاق فقط)."))
                 </div>
             }
 
@@ -682,8 +682,8 @@
                             @Tr("Tester : ", "اختبار : ")http://@connectionForm.ServerAddress:@port
                         </a>
                     }
-                    @Hint(Tr("Au prochain lancement, GEMI ouvrira le PC administrateur. Si celui-ci ne répond pas, aucune base locale ne sera créée ni ouverte.",
-                        "عند التشغيل القادم سيفتح GEMI جهاز المسؤول. إذا لم يستجب، لن تُنشأ أو تُفتح أي قاعدة محلية."))
+                    @Hint(Tr("Au prochain lancement, SIGMAT ouvrira le PC administrateur. Si celui-ci ne répond pas, aucune base locale ne sera créée ni ouverte.",
+                        "عند التشغيل القادم سيفتح SIGMAT جهاز المسؤول. إذا لم يستجب، لن تُنشأ أو تُفتح أي قاعدة محلية."))
                 </div>
             }
 
@@ -716,7 +716,7 @@
                         @Tr("Synchroniser toutes les (minutes)", "المزامنة كل (دقائق)")
                         <input type="number" min="1" max="240" @bind="connectionForm.SyncIntervalMinutes" class="@($"{inputClass} mt-1 font-mono")" dir="ltr" />
                     </label>
-                    @Hint(Tr("La synchronisation SQL Server s’exécute sur ce PC administrateur. Les postes utilisateurs utilisent tous la même base via GEMI et voient les changements immédiatement.",
+                    @Hint(Tr("La synchronisation SQL Server s’exécute sur ce PC administrateur. Les postes utilisateurs utilisent tous la même base via SIGMAT et voient les changements immédiatement.",
                         "تتم مزامنة SQL Server على جهاز المسؤول. تستعمل أجهزة المستخدمين القاعدة نفسها عبر التطبيق وتظهر التغييرات فوراً."))
                 </div>
             }

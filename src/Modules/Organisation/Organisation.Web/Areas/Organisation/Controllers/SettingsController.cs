@@ -23,7 +23,7 @@ public sealed class SettingsController(IDispatcher dispatcher, ICurrentUser curr
         var data = await dispatcher.QueryAsync(new GetSettingsPageQuery(currentUser.IsAdmin()));
         var language = lang == "ar" ? "ar" : "fr";
         return File(StructuresExport.StructuresAndPersonnelExcel(data.Structures, data.Personnel, language == "ar"), StructuresExport.XlsxMime,
-            $"LOGECI_Structures_Personnel_{DateTime.Now:yyyy-MM-dd}_{language}.xlsx");
+            $"SIGMAT_Structures_Personnel_{DateTime.Now:yyyy-MM-dd}_{language}.xlsx");
     }
 
     [HttpGet("/settings/export/structures.docx")]
@@ -32,7 +32,7 @@ public sealed class SettingsController(IDispatcher dispatcher, ICurrentUser curr
         var data = await dispatcher.QueryAsync(new GetSettingsPageQuery(currentUser.IsAdmin()));
         var language = lang == "ar" ? "ar" : "fr";
         return File(StructuresExport.StructuresWord(data.Structures, language == "ar"), StructuresExport.DocxMime,
-            $"LOGECI_Structures_Personnel_{DateTime.Now:yyyy-MM-dd}_{language}.docx");
+            $"SIGMAT_Structures_Personnel_{DateTime.Now:yyyy-MM-dd}_{language}.docx");
     }
 
     [HttpGet("/settings/export/template")]
@@ -40,6 +40,6 @@ public sealed class SettingsController(IDispatcher dispatcher, ICurrentUser curr
     {
         var language = lang == "ar" ? "ar" : "fr";
         return File(StructuresExport.TemplateExcel(language == "ar"), StructuresExport.XlsxMime,
-            $"LOGECI_Modele_Vierge_Structures_Personnel_{language}.xlsx");
+            $"SIGMAT_Modele_Vierge_Structures_Personnel_{language}.xlsx");
     }
 }

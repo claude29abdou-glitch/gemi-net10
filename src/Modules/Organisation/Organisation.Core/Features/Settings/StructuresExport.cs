@@ -259,7 +259,7 @@ public static class StructuresExport
             <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
               <w:body>
                 <w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="26"/><w:color w:val="0F172A"/></w:rPr><w:t>{X(title)}</w:t></w:r></w:p>
-                <w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:sz w:val="18"/><w:color w:val="64748B"/></w:rPr><w:t>LOGECI — Système de Gestion de Parc Informatique | Document Officiel</w:t></w:r></w:p>
+                <w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:sz w:val="18"/><w:color w:val="64748B"/></w:rPr><w:t>SIGMAT — Système de Gestion de Parc Informatique | Document Officiel</w:t></w:r></w:p>
                 <w:p><w:r><w:t> </w:t></w:r></w:p>
                 <w:p><w:r><w:rPr><w:b/><w:sz w:val="22"/><w:color w:val="0F766E"/></w:rPr><w:t>{(isAr ? "1. جدول الهياكل والمصالح الإدارية" : "1. Tableau des Structures et Services")}</w:t></w:r></w:p>
                 {table}

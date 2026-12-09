@@ -231,8 +231,8 @@ public static class SqlServerScriptGenerator
         var lines = new List<string>
         {
             "﻿-- =============================================================================",
-            "-- LOGECI / GEMI - Script de Déploiement Microsoft SQL Server",
-            "-- Logiciel de Gestion des Équipements et Consommables Informatiques",
+            "-- SIGMAT - Script de Déploiement Microsoft SQL Server",
+            "-- Système Intégré de Gestion du Matériel et des consommables informatiques",
             $"-- Généré le : {SyncConfigStore.NowIso()}",
             $"-- Mode : {(includeData ? "Schéma complet + Données actuelles" : "Schéma vierge avec données initiales")}",
             $"-- Base cible : [{databaseName}]",

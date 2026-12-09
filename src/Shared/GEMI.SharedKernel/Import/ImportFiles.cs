@@ -275,7 +275,7 @@ public static partial class ImportFiles
             <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
               <w:body>
                 <w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="30"/><w:color w:val="0F172A"/></w:rPr><w:t>{X(title)}</w:t></w:r></w:p>
-                <w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:sz w:val="18"/><w:color w:val="64748B"/></w:rPr><w:t>LOGECI - Modèle officiel d'importation | نموذج رسمي للاستيراد</w:t></w:r></w:p>
+                <w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:sz w:val="18"/><w:color w:val="64748B"/></w:rPr><w:t>SIGMAT - Modèle officiel d'importation | نموذج رسمي للاستيراد</w:t></w:r></w:p>
                 <w:p><w:r><w:t> </w:t></w:r></w:p>
                 {table}
               </w:body>

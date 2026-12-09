@@ -140,16 +140,16 @@ document.addEventListener('keydown', (event) => {
   if (event.key === 'Enter' && event.target.closest?.('[data-enter-no-submit]')) event.preventDefault();
 }, true);
 
-// Écran « GEMI indisponible » (ex-components/ServerAvailability.jsx) : /api/organization-profile
+// Écran « SIGMAT indisponible » (ex-components/ServerAvailability.jsx) : /api/organization-profile
 // est vérifié toutes les 10 s (5 s d'attente au plus). Toute réponse HTTP, même une erreur, veut dire
-// que GEMI répond ; après 2 échecs de suite l'écran s'affiche, et il disparaît dès que GEMI répond.
+// que SIGMAT répond ; après 2 échecs de suite l'écran s'affiche, et il disparaît dès que SIGMAT répond.
 (() => {
   const overlay = document.getElementById('components-reconnect-modal');
   if (!overlay) return;
   const host = window.location.hostname.toLowerCase().replace(/^\[|\]$/g, '');
   overlay.dataset.remote = String(!['localhost', '127.0.0.1', '::1'].includes(host));
 
-  // États Blazor après lesquels le circuit est perdu : on recharge la page quand GEMI répond de nouveau.
+  // États Blazor après lesquels le circuit est perdu : on recharge la page quand SIGMAT répond de nouveau.
   const lostCircuit = ['components-reconnect-failed', 'components-reconnect-resume-failed', 'components-reconnect-rejected'];
   let failures = 0;
 

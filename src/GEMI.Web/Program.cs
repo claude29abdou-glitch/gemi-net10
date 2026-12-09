@@ -215,7 +215,7 @@ app.Lifetime.ApplicationStarted.Register(() =>
             .Where(ip => ip.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(ip))
             .Select(ip => $"http://{ip}:{port}");
         Console.WriteLine("=================================================================");
-        Console.WriteLine("  LOGECI / GEMI - ASP.NET Core MVC (hors ligne, reseau local)");
+        Console.WriteLine("  SIGMAT - ASP.NET Core MVC (hors ligne, reseau local)");
         Console.WriteLine($"  Acces local (ce PC) : {browserUrl}");
         foreach (var url in lanUrls)
         {

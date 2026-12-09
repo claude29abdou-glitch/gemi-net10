@@ -1,5 +1,5 @@
 # =============================================================================
-# LOGECI / GEMI - Script de Déploiement Automatisé Microsoft SQL Server
+# SIGMAT - Script de Déploiement Automatisé Microsoft SQL Server
 # =============================================================================
 [CmdletBinding()]
 param(
@@ -25,7 +25,7 @@ param(
 $ErrorActionPreference = "Stop"
 Write-Host ""
 Write-Host "=====================================================================" -ForegroundColor Cyan
-Write-Host "   LOGECI / GEMI - Déploiement Base de Données Microsoft SQL Server  " -ForegroundColor White
+Write-Host "   SIGMAT - Déploiement Base de Données Microsoft SQL Server  " -ForegroundColor White
 Write-Host "=====================================================================" -ForegroundColor Cyan
 Write-Host ""
 

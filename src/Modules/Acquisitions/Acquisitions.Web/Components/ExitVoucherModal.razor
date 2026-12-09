@@ -119,52 +119,68 @@ else
                 </div>
             }
 
-            <div class="mt-5 space-y-4">
+            <div class="mt-5 space-y-4 overflow-x-auto">
+                <div class="@LineGrid px-4 text-[11px] font-black uppercase tracking-wide text-slate-500">
+                    <span class="text-center">N°</span>
+                    <span>@L.Tr("Type", "النوع")</span>
+                    <span>@L.Tr("Désignation", "التسمية")</span>
+                    <span>@L.Tr("Catégorie", "الصنف")</span>
+                    <span>@L.Tr("Marque", "العلامة")</span>
+                    <span>@L.Tr("Modèle", "النموذج")</span>
+                    <span class="text-center">@L.Tr("Qté", "العدد")</span>
+                    <span></span>
+                </div>
                 @for (var lineIndex = 0; lineIndex < lines.Count; lineIndex++)
                 {
                     var line = lines[lineIndex];
                     var sectionClass = invalidLines.Contains(line.Key) ? "border-rose-400 bg-rose-50/60 ring-2 ring-rose-200"
                         : line.Kind == "equipment" ? "border-teal-200 bg-teal-50/40" : "border-cyan-200 bg-cyan-50/40";
                     <section @key="line.Key" id="@($"bs-line-{line.Key}")" class="rounded-2xl border-2 p-4 @sectionClass">
-                        <div class="flex flex-wrap items-end gap-3">
-                            <span class="pb-2 font-mono text-sm font-black text-slate-500">@AcqUi.Pad2(lineIndex + 1)</span>
-                            <label class="w-56"><span class="@AcqUi.LabelClass">@L.Tr("Type", "النوع")</span>
-                                <select value="@line.Kind" @onchange='e => { Touch(line); line.Kind = e.Value?.ToString() ?? "equipment"; }' class="@AcqUi.FieldClass">
-                                    <option value="equipment">@L.Tr("Équipement (N° série)", "عتاد (رقم تسلسلي)")</option>
-                                    <option value="consumable">@L.Tr("Accessoire / consommable", "ملحق / مستهلك")</option>
-                                </select>
-                            </label>
+                        @* Ligne en tableau : N° · Type · Désignation · Catégorie · Marque · Modèle · Qté (demande utilisateur). *@
+                        <div class="@LineGrid items-center">
+                            <span class="text-center font-mono text-sm font-black text-slate-500">@AcqUi.Pad2(lineIndex + 1)</span>
+                            <select value="@line.Kind" @onchange='e => { Touch(line); line.Kind = e.Value?.ToString() ?? "equipment"; }' class="@AcqUi.FieldClass" aria-label="@L.Tr("Type", "النوع")">
+                                <option value="equipment">@L.Tr("Équipement (N° série)", "عتاد (رقم تسلسلي)")</option>
+                                <option value="consumable">@L.Tr("Accessoire / consommable", "ملحق / مستهلك")</option>
+                            </select>
                             @if (line.Kind == "equipment")
                             {
-                                <label class="min-w-[200px] flex-1"><span class="@AcqUi.LabelClass">@L.Tr("Désignation", "التسمية")</span><input @bind="line.Designation" @bind:after="() => Touch(line)" class="@AcqUi.FieldClass" /></label>
-                                <label class="w-56"><span class="@AcqUi.LabelClass">@L.Tr("Catégorie", "الصنف")</span>
-                                    <select value="@line.CategoryId" @onchange="e => SetCategory(line, e.Value?.ToString())" class="@AcqUi.FieldClass">
-                                        <CategoryOptions Categories="Categories" IsConsumable="false" />
-                                    </select>
-                                </label>
-                                <label class="w-32"><span class="@AcqUi.LabelClass">@L.Tr("Marque", "العلامة")</span><input @bind="line.Brand" @bind:after="() => Touch(line)" class="@AcqUi.FieldClass" /></label>
-                                <label class="w-32"><span class="@AcqUi.LabelClass">@L.Tr("Modèle", "النموذج")</span><input @bind="line.Model" @bind:after="() => Touch(line)" class="@AcqUi.FieldClass" /></label>
+                                <input @bind="line.Designation" @bind:after="() => Touch(line)" class="@AcqUi.FieldClass" aria-label="@L.Tr("Désignation", "التسمية")" />
+                                <select value="@line.CategoryId" @onchange="e => SetCategory(line, e.Value?.ToString())" class="@AcqUi.FieldClass" aria-label="@L.Tr("Catégorie", "الصنف")">
+                                    <CategoryOptions Categories="Categories" IsConsumable="false" />
+                                </select>
+                                <SearchSelect Options="Choices.Brands" Value="@line.Brand" ValueChanged="v => { line.Brand = v; Touch(line); }"
+                                              AddAsync="Choices.AddBrandAsync" IsAr="L.IsAr" Placeholder="@L.Tr("Marque…", "العلامة…")"
+                                              SearchPlaceholder="@L.Tr("Chercher ou saisir une marque", "ابحث أو اكتب علامة")" EmptyLabel="@L.Tr("— Sans marque —", "— بدون علامة —")"
+                                              AddLabel="@L.Tr("Ajouter la marque", "إضافة العلامة")" />
+                                <SearchSelect Options="Choices.ModelsOf(line.Brand)" Value="@line.Model" ValueChanged="v => { line.Model = v; Touch(line); }"
+                                              AddAsync="Choices.AddModelFor(line.Brand)" IsAr="L.IsAr" Placeholder="@L.Tr("Modèle…", "النموذج…")"
+                                              SearchPlaceholder="@L.Tr("Chercher ou saisir un modèle", "ابحث أو اكتب نموذجا")" EmptyLabel="@L.Tr("— Sans modèle —", "— بدون نموذج —")"
+                                              AddLabel="@L.Tr("Ajouter le modèle", "إضافة النموذج")" />
                             }
                             else
                             {
-                                <label class="min-w-[220px] flex-1"><span class="@AcqUi.LabelClass">@L.Tr("Article en stock", "المادة في المخزون")</span>
-                                    <select @bind="line.ConsumableId" @bind:after="() => Touch(line)" class="@AcqUi.FieldClass">
-                                        <option value="">@L.Tr("— Nouvel article (désignation ci-contre) —", "— مادة جديدة (حسب التسمية) —")</option>
-                                        @foreach (var item in References.Consumables)
-                                        {
-                                            <option value="@item.Id">@item.Code — @item.Designation</option>
-                                        }
-                                    </select>
-                                </label>
+                                <SearchSelect Class="col-span-2" Options="ConsumableOptions" Value="@line.ConsumableId" ValueChanged="v => { line.ConsumableId = v; Touch(line); }"
+                                              IsAr="L.IsAr" Placeholder="@L.Tr("— Nouvel article (désignation ci-contre) —", "— مادة جديدة (حسب التسمية) —")"
+                                              EmptyLabel="@L.Tr("— Nouvel article (désignation ci-contre) —", "— مادة جديدة (حسب التسمية) —")"
+                                              SearchPlaceholder="@L.Tr("Chercher un article en stock", "ابحث عن مادة في المخزون")" />
                                 @if (string.IsNullOrEmpty(line.ConsumableId))
                                 {
-                                    <label class="min-w-[200px] flex-1"><span class="@AcqUi.LabelClass">@L.Tr("Désignation", "التسمية")</span><input @bind="line.Designation" @bind:after="() => Touch(line)" placeholder="Sacoche HP" class="@AcqUi.FieldClass" /></label>
+                                    <input @bind="line.Designation" @bind:after="() => Touch(line)" placeholder="@L.Tr("Désignation, ex. Sacoche HP", "التسمية، مثال: حقيبة HP")" class="@AcqUi.FieldClass col-span-2" aria-label="@L.Tr("Désignation", "التسمية")" />
+                                }
+                                else
+                                {
+                                    <span class="col-span-2"></span>
                                 }
                             }
-                            <label class="w-24"><span class="@AcqUi.LabelClass">@L.Tr("Qté", "العدد")</span><input type="number" min="0" value="@line.Quantity" @onchange="e => SetQuantity(line, e.Value)" class="@AcqUi.FieldClass text-center font-mono" /></label>
+                            <input type="number" min="0" value="@line.Quantity" @onchange="e => SetQuantity(line, e.Value)" class="@AcqUi.FieldClass text-center font-mono" aria-label="@L.Tr("Qté", "العدد")" />
                             @if (string.IsNullOrEmpty(line.LineId))
                             {
-                                <button type="button" @onclick="() => lines.Remove(line)" class="mb-1 rounded-lg p-2 text-rose-600 hover:bg-rose-50"><Icon Name="Trash2" Class="h-4 w-4" /></button>
+                                <button type="button" @onclick="() => lines.Remove(line)" class="rounded-lg p-2 text-rose-600 hover:bg-rose-50" title="@L.Tr("Supprimer la ligne", "حذف السطر")"><Icon Name="Trash2" Class="h-4 w-4" /></button>
+                            }
+                            else
+                            {
+                                <span></span>
                             }
                         </div>
 
@@ -191,13 +207,22 @@ else
 
                                 @if (line.Components.Count > 0)
                                 {
-                                    <div class="mt-3 space-y-2">
+                                    <div class="mt-3 space-y-1.5">
+                                        <div class="@ComponentGrid text-[10px] font-black uppercase tracking-wide text-slate-500">
+                                            <span></span>
+                                            <span>@L.Tr("Type", "النوع")</span>
+                                            <span>@L.Tr("Désignation", "التسمية") *</span>
+                                            <span>@L.Tr("Marque", "العلامة")</span>
+                                            <span>@L.Tr("Modèle", "النموذج")</span>
+                                            <span>@L.Tr("N° série / Qté", "رقم تسلسلي / العدد")</span>
+                                            <span></span>
+                                        </div>
                                         @for (var c = 0; c < line.Components.Count; c++)
                                         {
                                             var component = line.Components[c];
-                                            <div @key="component.Key" class="grid grid-cols-[28px_230px_1fr_120px_120px_170px_36px] items-end gap-2">
-                                                <span class="pb-2 text-center font-mono text-xs font-black text-slate-400">@(c + 1)</span>
-                                                <label><span class="@AcqUi.LabelClass">@L.Tr("Type", "النوع")</span>
+                                            <div @key="component.Key" class="@ComponentGrid items-center">
+                                                <span class="text-center font-mono text-xs font-black text-slate-400">@(c + 1)</span>
+                                                <label>
                                                     <select value="@component.ComponentType" @onchange="e => SetComponentType(line, component, e.Value?.ToString())" class="@AcqUi.FieldClass">
                                                         @foreach (var type in EquipmentCatalog.ComponentTypes)
                                                         {
@@ -205,25 +230,35 @@ else
                                                         }
                                                     </select>
                                                 </label>
-                                                <label><span class="@AcqUi.LabelClass">@L.Tr("Désignation", "التسمية") *</span>
+                                                <label>
                                                     <input @bind="component.Designation" @bind:after="() => ComponentEdited(line)" placeholder="@L.Tr("ex. Carte graphique RTX A4000", "مثال: بطاقة رسومية")" class="@AcqUi.FieldClass" />
                                                 </label>
-                                                <label><span class="@AcqUi.LabelClass">@L.Tr("Marque", "العلامة")</span><input @bind="component.Brand" @bind:after="() => ComponentEdited(line)" class="@AcqUi.FieldClass" /></label>
-                                                <label><span class="@AcqUi.LabelClass">@L.Tr("Modèle", "النموذج")</span><input @bind="component.Model" @bind:after="() => ComponentEdited(line)" class="@AcqUi.FieldClass" /></label>
-                                                <div class="flex items-end gap-2">
-                                                    <label class="mb-2.5 flex items-center gap-1.5 whitespace-nowrap text-xs font-black text-slate-700"
+                                                <div>
+                                                    <SearchSelect Options="Choices.Brands" Value="@component.Brand" ValueChanged="v => { component.Brand = v; ComponentEdited(line); }"
+                                                                  AddAsync="Choices.AddBrandAsync" IsAr="L.IsAr" Placeholder="@L.Tr("Marque…", "العلامة…")"
+                                                                  SearchPlaceholder="@L.Tr("Chercher ou saisir une marque", "ابحث أو اكتب علامة")" EmptyLabel="@L.Tr("— Sans marque —", "— بدون علامة —")"
+                                                                  AddLabel="@L.Tr("Ajouter la marque", "إضافة العلامة")" />
+                                                </div>
+                                                <div>
+                                                    <SearchSelect Options="Choices.ModelsOf(component.Brand)" Value="@component.Model" ValueChanged="v => { component.Model = v; ComponentEdited(line); }"
+                                                                  AddAsync="Choices.AddModelFor(component.Brand)" IsAr="L.IsAr" Placeholder="@L.Tr("Modèle…", "النموذج…")"
+                                                                  SearchPlaceholder="@L.Tr("Chercher ou saisir un modèle", "ابحث أو اكتب نموذجا")" EmptyLabel="@L.Tr("— Sans modèle —", "— بدون نموذج —")"
+                                                                  AddLabel="@L.Tr("Ajouter le modèle", "إضافة النموذج")" />
+                                                </div>
+                                                <div class="flex items-center gap-2">
+                                                    <label class="flex items-center gap-1.5 whitespace-nowrap text-xs font-black text-slate-700"
                                                            title="@L.Tr("Décochez pour un accessoire simple compté en quantité (câbles…)", "ألغِ التحديد للملحقات البسيطة التي تُعد بالكمية (كوابل…)")">
                                                         <input type="checkbox" @bind="component.TracksSerial" @bind:after="() => ComponentEdited(line)" class="h-4 w-4 accent-teal-700" />
                                                         @L.Tr("N° série", "رقم تسلسلي")
                                                     </label>
                                                     @if (!component.TracksSerial)
                                                     {
-                                                        <label class="w-16"><span class="@AcqUi.LabelClass">@L.Tr("Qté", "العدد")</span>
+                                                        <label class="w-16" title="@L.Tr("Quantité par unité", "العدد لكل وحدة")">
                                                             <input type="number" min="1" max="999" @bind="component.Quantity" @bind:after="() => ComponentEdited(line)" class="@AcqUi.FieldClass px-2 text-center font-mono" />
                                                         </label>
                                                     }
                                                 </div>
-                                                <button type="button" @onclick="() => RemoveComponent(line, component)" class="mb-1 rounded-lg p-2 text-rose-600 hover:bg-rose-50" aria-label="@L.Tr("Retirer le composant", "حذف المكوّن")"><Icon Name="Trash2" Class="h-4 w-4" /></button>
+                                                <button type="button" @onclick="() => RemoveComponent(line, component)" class="rounded-lg p-2 text-rose-600 hover:bg-rose-50" aria-label="@L.Tr("Retirer le composant", "حذف المكوّن")"><Icon Name="Trash2" Class="h-4 w-4" /></button>
                                             </div>
                                         }
                                     </div>
@@ -277,7 +312,6 @@ else
                                                         {
                                                             <th class="min-w-[150px] px-2 py-1.5 text-start">S/N — @(string.IsNullOrEmpty(component.Designation) ? "…" : component.Designation)</th>
                                                         }
-                                                        <th class="min-w-[130px] px-2 py-1.5 text-start">@L.Tr("N° inventaire (vide = auto)", "رقم الجرد (فارغ = آلي)")</th>
                                                     </tr>
                                                 </thead>
                                                 <tbody>
@@ -295,7 +329,6 @@ else
                                                                 var componentKey = component.Key;
                                                                 <td class="px-2 py-1"><input dir="ltr" value="@RowSerial(unit, componentKey)" @onchange="e => SetRowSerial(line, unit, componentKey, e.Value?.ToString())" class="w-full rounded-lg border border-slate-200 px-2 py-1 font-mono" /></td>
                                                             }
-                                                            <td class="px-2 py-1"><input dir="ltr" @bind="unit.InventoryNumber" @bind:after="() => Touch(line)" placeholder="INV-…" class="w-full rounded-lg border border-slate-200 px-2 py-1 font-mono" /></td>
                                                         </tr>
                                                     }
                                                 </tbody>
@@ -318,5 +351,12 @@ else
 }
 
 @code {
+    // N° · Type · Désignation · Catégorie · Marque · Modèle · Qté · suppression
+    private const string ComponentGrid = "grid grid-cols-[28px_200px_minmax(160px,1fr)_160px_160px_150px_36px] gap-2";
+    private const string LineGrid = "grid min-w-[980px] grid-cols-[36px_190px_minmax(180px,1fr)_170px_160px_160px_76px_36px] gap-2";
+
+    private IReadOnlyList<ChoiceOption> ConsumableOptions => References.Consumables
+        .Select(item => new ChoiceOption(item.Id, item.Designation ?? "", item.Code)).ToList();
+
     private static string First(params string?[] values) => values.FirstOrDefault(v => !string.IsNullOrEmpty(v)) ?? "";
 }

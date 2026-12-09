@@ -397,7 +397,14 @@ public partial class DocumentsPage : IDisposable
     private string DefaultAccountingUnitId()
     {
         var accounting = (references?.Units ?? []).Where(u => u.IsAccountingEntity).ToList();
-        return accounting.FirstOrDefault(u => !string.IsNullOrEmpty(u.ParentId))?.Id ?? accounting.FirstOrDefault()?.Id ?? "";
+        // L'unité qui détient le plus de matériel disponible en magasin passe en premier : sinon une unité
+        // comptable sans stock (ajoutée plus tard) devenait l'unité par défaut et la liste du C12 restait vide.
+        var stock = (references?.Equipment ?? [])
+            .Where(e => e.LogisticState == "InStock" && string.IsNullOrEmpty(e.CurrentAssignmentPersonnelId) && !string.IsNullOrEmpty(e.AccountingUnitId))
+            .GroupBy(e => e.AccountingUnitId!).ToDictionary(g => g.Key, g => g.Count());
+        var withStock = accounting.Where(u => !string.IsNullOrEmpty(u.ParentId) && stock.ContainsKey(u.Id))
+            .OrderByDescending(u => stock[u.Id]).FirstOrDefault();
+        return withStock?.Id ?? accounting.FirstOrDefault(u => !string.IsNullOrEmpty(u.ParentId))?.Id ?? accounting.FirstOrDefault()?.Id ?? "";
     }
 
     private async Task OpenFormAsync(DocumentFormSeed seed, bool reloadReferences = false)

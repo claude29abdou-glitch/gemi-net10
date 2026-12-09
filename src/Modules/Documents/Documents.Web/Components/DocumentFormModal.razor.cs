@@ -268,6 +268,21 @@ public partial class DocumentFormModal
         };
     }).ToList();
 
+    /// <summary>Distribution : unités comptables qui ont du matériel disponible alors que l'unité choisie n'en a pas.</summary>
+    private List<(string Id, string Label, int Count)> OtherUnitsWithStock()
+    {
+        if (form.MovementKind is "restitution" or "reassignment" || form.SourceUnitId.Length == 0) return [];
+        return References.Equipment
+            .Where(e => e.LogisticState == "InStock" && string.IsNullOrEmpty(e.CurrentAssignmentPersonnelId)
+                && !string.IsNullOrEmpty(e.AccountingUnitId) && e.AccountingUnitId != form.SourceUnitId
+                && (c12CategoryId.Length == 0 || e.CategoryId == c12CategoryId))
+            .GroupBy(e => e.AccountingUnitId!)
+            .Select(g => (Id: g.Key, Unit: pickerUnits.FirstOrDefault(u => u.Id == g.Key), Count: g.Count()))
+            .Where(x => x.Unit is { IsAccountingEntity: true } && !string.IsNullOrEmpty(x.Unit.ParentId))
+            .OrderByDescending(x => x.Count)
+            .Select(x => (x.Id, x.Unit!.Label(isAr), x.Count)).ToList();
+    }
+
     private List<C12CandidateEquipment> UnselectedEligibleEquipment() =>
         EligibleEquipment().Where(item => !form.EquipmentIds.Contains(item.Id)).ToList();
 

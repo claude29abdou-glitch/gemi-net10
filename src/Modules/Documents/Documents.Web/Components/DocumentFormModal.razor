@@ -743,6 +743,25 @@
                                     ? L.T("documents.selectPersonFirst")
                                     : (isAr ? "لا يوجد عتاد متاح يطابق البحث أو تم اختيار كل العتاد المتاح" : "Aucun matériel disponible ou tout le matériel est déjà sélectionné"))
                             </p>
+                            @if (eqSearch.Trim().Length == 0 && UnselectedEligibleEquipment().Count == 0)
+                            {
+                                var otherUnits = OtherUnitsWithStock();
+                                @if (otherUnits.Count > 0)
+                                {
+                                    <div class="mx-4 mb-4 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 space-y-2">
+                                        <p class="font-bold">@(isAr ? "العتاد المتاح في المخزن مسجل في وحدة محاسبية أخرى:" : "Le matériel disponible en magasin est inscrit dans une autre unité comptable :")</p>
+                                        <div class="flex flex-wrap gap-2">
+                                            @foreach (var other in otherUnits)
+                                            {
+                                                <button type="button" class="rounded-lg border border-amber-400 bg-white px-2.5 py-1 font-bold hover:bg-amber-100"
+                                                        @onclick="() => form.SourceUnitId = other.Id">
+                                                    @(isAr ? $"اختيار {other.Label} ({other.Count})" : $"Choisir {other.Label} ({other.Count})")
+                                                </button>
+                                            }
+                                        </div>
+                                    </div>
+                                }
+                            }
                         }
                         else
                         {

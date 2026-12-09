@@ -2072,3 +2072,82 @@ a:focus-visible {
   border-color: #0e7490;
   box-shadow: 0 0 0 2px rgba(14, 116, 144, 0.12);
 }
+
+/* ---------------------------------------------------------------------------
+   Finition visuelle (inspirée des dialogues/formulaires Origin UI et shadcn
+   sur 21st.dev) : uniquement de la présentation, aucun comportement modifié.
+   --------------------------------------------------------------------------- */
+@media screen {
+  /* Fenêtres modales : fondu du voile et entrée douce du panneau. */
+  .fixed.inset-0[class*='backdrop-blur'] {
+    animation: gemi-fade-in .16s ease-out backwards;
+  }
+  .fixed.inset-0[class*='backdrop-blur'] > :is(.bg-white, [class*='bg-white']):first-child {
+    animation: gemi-dialog-in .2s cubic-bezier(.16, 1, .3, 1) backwards;
+    box-shadow: 0 24px 60px -18px rgb(2 6 23 / .45), 0 0 0 1px rgb(15 23 42 / .06);
+  }
+
+  /* Barres de défilement discrètes dans les fenêtres et listes déroulantes. */
+  .fixed.inset-0 :is([class*='overflow-y-auto'], [class*='overflow-auto']),
+  .fixed.inset-0[class*='overflow-y-auto'] {
+    scrollbar-width: thin;
+    scrollbar-color: #94a3b8 transparent;
+  }
+
+  /* Champs : coins homogènes, transitions, état désactivé lisible. */
+  main :is(input:not([type='checkbox']):not([type='radio']):not([type='file']), select, textarea),
+  .fixed.inset-0 :is(input:not([type='checkbox']):not([type='radio']):not([type='file']), select, textarea) {
+    transition: border-color .15s ease, box-shadow .15s ease, background-color .15s ease;
+  }
+  :is(main, .fixed.inset-0) :is(input, select, textarea):disabled {
+    background-color: #f1f5f9 !important;
+    color: #64748b !important;
+    cursor: not-allowed;
+  }
+  :is(main, .fixed.inset-0) :is(input[type='checkbox'], input[type='radio']) {
+    accent-color: #0f766e;
+    cursor: pointer;
+  }
+  :is(main, .fixed.inset-0) input[type='file']::file-selector-button {
+    margin-inline-end: .75rem;
+    border: 1px solid #94a3b8;
+    border-radius: .55rem;
+    padding: .35rem .8rem;
+    background: #f8fafc;
+    color: #0f172a;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background-color .15s ease;
+  }
+  :is(main, .fixed.inset-0) input[type='file']::file-selector-button:hover { background: #e2e8f0; }
+
+  /* Boutons : retour tactile léger au clic. */
+  :is(main, .fixed.inset-0) :is(button, a[class*='rounded']):not(:disabled) {
+    transition: background-color .15s ease, color .15s ease, border-color .15s ease, box-shadow .15s ease, transform .08s ease;
+  }
+  :is(main, .fixed.inset-0) button:not(:disabled):active { transform: translateY(1px); }
+  :is(main, .fixed.inset-0) button:disabled { cursor: not-allowed; }
+
+  /* Tableaux de l'application (hors états officiels) : survol de ligne. */
+  main table:not(.c11-meta-table):not(.c11-lines-table):not(.c11-footer-table):not(.c12-meta-table):not(.c12-lines-table):not(.c12-footer-table):not(.c7-table) tbody tr {
+    transition: background-color .12s ease;
+  }
+  main table:not(.c11-meta-table):not(.c11-lines-table):not(.c11-footer-table):not(.c12-meta-table):not(.c12-lines-table):not(.c12-footer-table):not(.c7-table) tbody tr:hover {
+    background-color: #f0fdfa;
+  }
+
+  /* Cartes de liste : légère élévation au survol. */
+  main :is(.rounded-xl, .rounded-2xl).shadow-sm { transition: box-shadow .2s ease; }
+}
+
+@keyframes gemi-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes gemi-dialog-in {
+  from { opacity: 0; transform: translateY(8px) scale(.985); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fixed.inset-0[class*='backdrop-blur'],
+  .fixed.inset-0[class*='backdrop-blur'] > :first-child { animation: none !important; }
+  :is(main, .fixed.inset-0) button:not(:disabled):active { transform: none; }
+}

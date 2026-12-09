@@ -1,4 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace GEMI.SharedKernel.Application;
 
@@ -19,10 +21,42 @@ public interface IDispatcher
 /// Répartiteur CQRS. Chaque appel s'exécute dans une portée DI neuve : une connexion SQL et des
 /// DbContext propres à l'opération, même depuis un composant Blazor dont la portée dure tout le circuit.
 /// Les commandes s'exécutent dans une transaction ; l'utilisateur courant est recopié dans la nouvelle portée.
+/// Une erreur inattendue (autre qu'une règle métier) est écrite dans le journal avec le nom de l'opération : les écrans
+/// l'affichent souvent dans un simple message, sans détail.
 /// </summary>
-public sealed class Dispatcher(IServiceScopeFactory scopeFactory, ICurrentUser currentUser) : IDispatcher
+public sealed class Dispatcher(IServiceScopeFactory scopeFactory, ICurrentUser currentUser, ILogger<Dispatcher>? logger = null) : IDispatcher
 {
-    public async Task<TResponse> SendAsync<TResponse>(ICommand<TResponse> command, CancellationToken cancellationToken = default)
+    private readonly ILogger _logger = logger ?? NullLogger<Dispatcher>.Instance;
+
+    private async Task<T> LoggedAsync<T>(string operation, Func<Task<T>> work)
+    {
+        try
+        {
+            return await work();
+        }
+        catch (Exception error) when (error is not BusinessRuleException and not OperationCanceledException && Log(operation, error))
+        {
+            throw; // jamais atteint : Log renvoie false
+        }
+    }
+
+    /// <summary>Écrit l'erreur sans intercepter l'exception (filtre), la pile d'appels reste intacte.</summary>
+    private bool Log(string operation, Exception error)
+    {
+        _logger.LogError(error, "Échec de {Operation} pour {User}", operation, currentUser.Username ?? "anonyme");
+        return false;
+    }
+
+    public Task<TResponse> SendAsync<TResponse>(ICommand<TResponse> command, CancellationToken cancellationToken = default) =>
+        LoggedAsync(command.GetType().Name, () => SendCoreAsync(command, cancellationToken));
+
+    public Task<TResponse> QueryAsync<TResponse>(IQuery<TResponse> query, CancellationToken cancellationToken = default) =>
+        LoggedAsync(query.GetType().Name, () => QueryCoreAsync(query, cancellationToken));
+
+    public Task<T> RunAsync<T>(Func<IServiceProvider, Task<T>> work) =>
+        LoggedAsync(nameof(RunAsync), () => RunCoreAsync(work));
+
+    private async Task<TResponse> SendCoreAsync<TResponse>(ICommand<TResponse> command, CancellationToken cancellationToken)
     {
         await using var scope = CreateScope();
         var handlerType = typeof(ICommandHandler<,>).MakeGenericType(command.GetType(), typeof(TResponse));
@@ -35,7 +69,7 @@ public sealed class Dispatcher(IServiceScopeFactory scopeFactory, ICurrentUser c
         return result;
     }
 
-    public async Task<TResponse> QueryAsync<TResponse>(IQuery<TResponse> query, CancellationToken cancellationToken = default)
+    private async Task<TResponse> QueryCoreAsync<TResponse>(IQuery<TResponse> query, CancellationToken cancellationToken)
     {
         await using var scope = CreateScope();
         var handlerType = typeof(IQueryHandler<,>).MakeGenericType(query.GetType(), typeof(TResponse));
@@ -43,7 +77,7 @@ public sealed class Dispatcher(IServiceScopeFactory scopeFactory, ICurrentUser c
         return await Invoke<Task<TResponse>>(handlerType.GetMethod("HandleAsync")!, handler, [query, cancellationToken]);
     }
 
-    public async Task<T> RunAsync<T>(Func<IServiceProvider, Task<T>> work)
+    private async Task<T> RunCoreAsync<T>(Func<IServiceProvider, Task<T>> work)
     {
         await using var scope = CreateScope();
         return await work(scope.ServiceProvider);

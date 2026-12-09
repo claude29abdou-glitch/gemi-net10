@@ -93,11 +93,11 @@ public partial class PurchaseOrderModal
     private LineRow NewLine() => new() { CategoryId = ConsumableCategories.FirstOrDefault()?.Id ?? "" };
 
     private static bool HasDetails(Dictionary<string, string> metadata) =>
-        metadata.Any(kv => kv.Key != "manufacturer" && !string.IsNullOrWhiteSpace(kv.Value));
+        metadata.Any(kv => kv.Key != "manufacturer" && kv.Key != ConsumableReference.Key && !string.IsNullOrWhiteSpace(kv.Value));
 
     private IReadOnlyList<ChoiceOption> ArticleOptions(string categoryId) => Consumables
         .Where(a => string.IsNullOrEmpty(categoryId) || a.CategoryId == categoryId)
-        .Select(a => new ChoiceOption(a.Id, a.Designation, a.Code))
+        .Select(a => new ChoiceOption(a.Id, ConsumableReference.WithDesignation(a.Designation, a.MetadataJson), a.Code))
         .ToList();
 
     private static Dictionary<string, string> ToDictionary(System.Text.Json.Nodes.JsonObject metadata) =>
@@ -280,10 +280,10 @@ public partial class PurchaseOrderModal
                 UnitOfMeasure = First(line.UnitOfMeasure, "Unité"),
                 Quantity = line.Quantity == 0 ? 1 : line.Quantity,
                 UnitPrice = line.UnitPrice,
-                // Détails non activés : seule la marque (manufacturer) est conservée.
+                // Détails non activés : seules la marque (manufacturer) et la référence fabricant sont conservées.
                 Metadata = line.DetailsEnabled
                     ? new Dictionary<string, string>(line.Metadata)
-                    : line.Metadata.Where(kv => kv.Key == "manufacturer").ToDictionary(kv => kv.Key, kv => kv.Value),
+                    : line.Metadata.Where(kv => kv.Key is "manufacturer" or ConsumableReference.Key).ToDictionary(kv => kv.Key, kv => kv.Value),
             };
         }).ToList();
         return OnSubmit.InvokeAsync(form);

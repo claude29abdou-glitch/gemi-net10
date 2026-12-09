@@ -356,7 +356,7 @@ else
     private const string LineGrid = "grid min-w-[980px] grid-cols-[36px_190px_minmax(180px,1fr)_170px_160px_160px_76px_36px] gap-2";
 
     private IReadOnlyList<ChoiceOption> ConsumableOptions => References.Consumables
-        .Select(item => new ChoiceOption(item.Id, item.Designation ?? "", item.Code)).ToList();
+        .Select(item => new ChoiceOption(item.Id, ConsumableReference.WithDesignation(item.Designation, item.MetadataJson), item.Code)).ToList();
 
     private static string First(params string?[] values) => values.FirstOrDefault(v => !string.IsNullOrEmpty(v)) ?? "";
 }

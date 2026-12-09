@@ -168,9 +168,14 @@
                                     <span class="@AcqUi.LabelClass">@L.Tr("Marque / Fabricant", "العلامة / المصنّع") *</span>
                                     <input value="@line.Brand" @onchange="e => ChangeBrand(line, e.Value?.ToString())" placeholder="@L.Tr("ex. HP, Canon, Kingston, Legrand...", "مثال: HP، Canon، Kingston...")" class="@AcqUi.FieldClass" />
                                 </div>
-                                <div class="sm:col-span-6">
+                                <div class="sm:col-span-4">
                                     <span class="@AcqUi.LabelClass">@L.Tr("Désignation complète de l’élément", "تسمية العنصر الكاملة") *</span>
                                     <input @bind="line.Designation" placeholder="@L.Tr("ex. Cartouche Toner HP LaserJet 05A Noir", "مثال: خرطوشة حبر HP LaserJet 05A أسود...")" class="@AcqUi.FieldClass" />
+                                </div>
+                                <div class="sm:col-span-2">
+                                    <span class="@AcqUi.LabelClass">@L.Tr("Référence fabricant", "مرجع المصنّع")</span>
+                                    <input dir="ltr" value="@line.Metadata.GetValueOrDefault(ConsumableReference.Key, "")" @onchange="e => ChangeMetadata(line, ConsumableReference.Key, e.Value?.ToString()?.Trim())"
+                                           placeholder="@L.Tr("ex. CF283A", "مثال: CF283A")" class="@AcqUi.FieldClass font-mono" />
                                 </div>
                                 <div class="sm:col-span-3">
                                     <span class="@AcqUi.LabelClass">@L.Tr("Unité de mesure", "وحدة القياس")</span>

@@ -683,7 +683,9 @@ internal sealed partial class DocumentEngine(
         for (var i = 0; i < selectedConsumables.Count; i++)
         {
             var (article, quantity, _) = selectedConsumables[i];
-            await InsertLineAsync(new LineInsert(docId, lineOrder + i + 1, null, null, article.Id, article.Code, article.Designation,
+            // Désignation suivie de la référence fabricant (« Toner HP 83A — CF283A »), demande utilisateur 2026-12-09.
+            await InsertLineAsync(new LineInsert(docId, lineOrder + i + 1, null, null, article.Id, article.Code,
+                ConsumableReference.WithDesignation(article.Designation, article.MetadataJson),
                 article.UnitOfMeasure, null, null, quantity, quantity,
                 movementKind == "restitution" ? article.StockQuantity + quantity : article.StockQuantity - quantity,
                 article.Code, "", targetUnit?.Name ?? "", null, null));

@@ -351,6 +351,8 @@ public static class SqliteToSqlServer
         /// INSERT INTO t (cols) VALUES (…) ON CONFLICT (clé) DO UPDATE SET … / DO NOTHING → MERGE.
         /// excluded.col désigne la ligne proposée, comme dans SQLite.
         /// </summary>
+        private static string BracketName(string name) => name.StartsWith('[') ? name : $"[{name.Trim()}]";
+
         private string Upsert(List<Node> statement, int conflict)
         {
             var head = statement.Take(conflict).ToList();
@@ -359,7 +361,8 @@ public static class SqliteToSqlServer
             var table = head[tableAt];
             var columnsAt = Next(head, tableAt + 1);
             if (columnsAt < 0 || head[columnsAt] is not Group columnsGroup) throw new NotSupportedException("ON CONFLICT sans liste de colonnes.");
-            var columns = Arguments(columnsGroup).Select(Text).ToList();
+            // Noms de colonnes entre crochets : key, user… sont des mots réservés de SQL Server.
+            var columns = Arguments(columnsGroup).Select(Text).Select(BracketName).ToList();
             var valuesAt = Next(head, columnsAt + 1);
             if (!IsWord(head[valuesAt], "VALUES")) throw new NotSupportedException("ON CONFLICT n'est traduit qu'après VALUES (…).");
             var rowAt = Next(head, valuesAt + 1);
@@ -369,7 +372,7 @@ public static class SqliteToSqlServer
             var tail = statement.Skip(conflict).ToList();
             var keyAt = Next(tail, FindWords(tail, "CONFLICT") + 1);
             if (keyAt < 0 || tail[keyAt] is not Group keyGroup) throw new NotSupportedException("ON CONFLICT sans colonnes de conflit.");
-            var keys = Arguments(keyGroup).Select(Text).ToList();
+            var keys = Arguments(keyGroup).Select(Text).Select(BracketName).ToList();
             var doAt = Next(tail, keyAt + 1);
             var tableName = Text([table]);
             var bareTable = tableName.Trim('[', ']');

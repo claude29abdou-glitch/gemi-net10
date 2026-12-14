@@ -98,6 +98,16 @@ internal sealed partial class DocumentEngine(
         return normalized;
     }
 
+    /// <summary>Marque écrite dans les notes d'un C12 remplacé (ReplaceC12Command) : son numéro reste réservé à l'archive.</summary>
+    public const string ReplacedMark = "Remplacé par le ";
+
+    /// <summary>Numéros occupés : documents actifs, plus les C12 remplacés (archivés sous leur numéro d'origine).</summary>
+    private const string ReservedNumberColumn = "CASE WHEN status = 'Cancelled' THEN cancelled_original_number ELSE number END";
+    private const string ReservedNumberFilter = """
+        ((status <> 'Cancelled' AND instr(number, '_ANNULE_') = 0)
+         OR (status = 'Cancelled' AND cancelled_original_number IS NOT NULL AND instr(COALESCE(notes, ''), 'Remplacé par le ') > 0))
+        """;
+
     public async Task<string> NextAnnualNumberAsync(string type, int year, string? movementKind = null, bool consumablesOnly = false)
     {
         var normalized = (type ?? "").Trim().ToUpperInvariant();
@@ -106,9 +116,9 @@ internal sealed partial class DocumentEngine(
         if (year is < 1900 or > 9999) throw new BusinessRuleException("Année de numérotation invalide", 400);
 
         await FreeCancelledNumbersAsync(normalized);
-        var numbers = await db.QueryAsync<string>("""
-            SELECT number FROM accounting_documents
-            WHERE type = @type AND status <> 'Cancelled' AND instr(number, '_ANNULE_') = 0
+        var numbers = await db.QueryAsync<string>($"""
+            SELECT {ReservedNumberColumn} FROM accounting_documents
+            WHERE type = @type AND {ReservedNumberFilter}
             """, new { type = normalized });
         // La série principale accepte aussi « NN/AAAA » nu ; les séries C12R / C12C exigent leur préfixe.
         var pattern = prefix == normalized
@@ -143,9 +153,9 @@ internal sealed partial class DocumentEngine(
             _ => (1, 999999),
         };
         await FreeCancelledNumbersAsync(normalized);
-        var numbers = await db.QueryAsync<string>("""
-            SELECT number FROM accounting_documents
-            WHERE type = @type AND status <> 'Cancelled' AND instr(number, '_ANNULE_') = 0
+        var numbers = await db.QueryAsync<string>($"""
+            SELECT {ReservedNumberColumn} FROM accounting_documents
+            WHERE type = @type AND {ReservedNumberFilter}
             """, new { type = normalized });
         var used = numbers.Select(n => long.TryParse(Regex.Replace(n ?? "", @"\D", ""), out var v) ? v : 0).Where(v => v > 0).ToHashSet();
         long candidate = start;
@@ -188,9 +198,9 @@ internal sealed partial class DocumentEngine(
         }
         var normalized = $"{prefix} {int.Parse(match.Groups[1].Value):00}/{match.Groups[2].Value}";
         var key = C12SeriesKey(normalized);
-        var others = await db.QueryAsync<string>("""
-            SELECT number FROM accounting_documents
-            WHERE type = 'C12' AND id <> @documentId AND status <> 'Cancelled' AND instr(number, '_ANNULE_') = 0
+        var others = await db.QueryAsync<string>($"""
+            SELECT {ReservedNumberColumn} FROM accounting_documents
+            WHERE type = 'C12' AND id <> @documentId AND {ReservedNumberFilter}
             """, new { documentId = documentId ?? "" });
         if (others.Any(n => C12SeriesKey(n) == key))
         {

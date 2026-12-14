@@ -445,7 +445,10 @@ public partial class DocumentsPage : IDisposable
     // L'unité par défaut se calcule une fois les références chargées (premier clic avant leur arrivée).
     private string DefaultAccountingUnitIdAfterLoad() => references is null ? "" : DefaultAccountingUnitId();
 
-    private Task EditC12Async(DocumentRow doc)
+    /// <summary>« Modifier » : par défaut un nouveau C12 avec un nouveau numéro remplace l'ancien (archivé).</summary>
+    private Task EditC12Async(DocumentRow doc) => OpenC12EditorAsync(doc, replace: true);
+
+    private Task OpenC12EditorAsync(DocumentRow doc, bool replace)
     {
         var snapshot = doc.Snapshot;
         var items = doc.Items;
@@ -466,8 +469,8 @@ public partial class DocumentsPage : IDisposable
         var form = new DocumentForm
         {
             Type = "C12",
-            Number = DocumentView.C12Number(doc.Number),
-            IssuedAt = doc.IssuedAt.ToString("yyyy-MM-dd"),
+            Number = replace ? "" : DocumentView.C12Number(doc.Number),
+            IssuedAt = replace ? DateTime.Today.ToString("yyyy-MM-dd") : doc.IssuedAt.ToString("yyyy-MM-dd"),
             Title = doc.Title ?? "",
             SourceUnitId = doc.SourceUnitId ?? "",
             TargetUnitId = doc.TargetUnitId ?? "",
@@ -485,7 +488,7 @@ public partial class DocumentsPage : IDisposable
         return OpenFormAsync(new DocumentFormSeed
         {
             Form = form,
-            EditingC12 = new EditingC12(doc.Id, doc.Number, equipmentIds, new Dictionary<string, decimal>(consumables)),
+            EditingC12 = new EditingC12(doc.Id, doc.Number, equipmentIds, new Dictionary<string, decimal>(consumables), replace),
         }, reloadReferences: true);
     }
 
@@ -627,6 +630,9 @@ public partial class DocumentsPage : IDisposable
 
     private string UnitOption(UnitDto unit) =>
         (string.IsNullOrEmpty(unit.Code) ? "" : $"[{unit.Code}] ") + (isAr ? DocumentView.First(unit.NameAr, unit.Name) : DocumentView.First(unit.NameFr, unit.Name));
+
+    private static bool IsReplaced(DocumentRow doc) =>
+        doc.Status == "Cancelled" && (doc.Notes ?? "").Contains(DocumentEngine.ReplacedMark, StringComparison.Ordinal);
 
     private static bool IsRestitutionRow(DocumentRow doc) =>
         doc.MovementKind == "restitution" || doc.Snapshot["movement_kind"] == "restitution" || DocumentSnapshot.IsRestitutionTitle(doc.Title);

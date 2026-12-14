@@ -10,7 +10,8 @@ using Microsoft.AspNetCore.Components.Web;
 namespace GEMI.Modules.Documents.Web.Components;
 
 /// <summary>C12 en cours de modification (editingC12).</summary>
-public sealed record EditingC12(string Id, string Number, IReadOnlyList<string> EquipmentIds, IReadOnlyDictionary<string, decimal> Consumables);
+/// <param name="Replace">Vrai : l'enregistrement émet un nouveau C12 avec un nouveau numéro et archive l'ancien (remplacé).</param>
+public sealed record EditingC12(string Id, string Number, IReadOnlyList<string> EquipmentIds, IReadOnlyDictionary<string, decimal> Consumables, bool Replace = false);
 
 /// <summary>C11 / C7 en cours de modification (editingStandalone).</summary>
 public sealed record EditingStandalone(string Id, string Type);
@@ -47,6 +48,9 @@ public partial class DocumentFormModal
     private IReadOnlyList<DocumentRow>? pastC12;
     private bool pastC12Loading;
     private int clonedDroppedEquipment;
+    /// <summary>Modification d'un C12 : nouveau numéro (ancien C12 archivé) ou correction sous le même numéro.</summary>
+    private bool newNumberMode;
+    private string? reassignedFromNumber;
 
     private DocumentForm form = new();
     private EditingC12? editingC12;
@@ -78,6 +82,7 @@ public partial class DocumentFormModal
     {
         form = Seed.Form;
         editingC12 = Seed.EditingC12;
+        newNumberMode = editingC12?.Replace == true;
         editingStandalone = Seed.EditingStandalone;
         sourceDistribution = Seed.SourceDistribution;
         c12Scope = Seed.Scope;
@@ -205,10 +210,12 @@ public partial class DocumentFormModal
         var consumablesOnly = form.EquipmentIds.Count == 0 && form.ConsumableQuantities.Values.Any(v => v > 0);
         try
         {
-            var candidate = (numberTouched || editingC12 is not null) && form.Number.Trim().Length > 0 ? form.Number.Trim() : null;
-            var result = await Dispatcher.QueryAsync(new PreviewC12NumberQuery(form.MovementKind, consumablesOnly, candidate, editingC12?.Id));
+            var sameNumber = editingC12 is not null && !newNumberMode;
+            var candidate = (numberTouched || sameNumber) && form.Number.Trim().Length > 0 ? form.Number.Trim() : null;
+            var result = await Dispatcher.QueryAsync(new PreviewC12NumberQuery(form.MovementKind, consumablesOnly, candidate, sameNumber ? editingC12!.Id : null));
             numberCheck = result;
-            if (editingC12 is null && !numberTouched) form.Number = result.Suggested;
+            // Nouveau C12 ou C12 remplaçant : le prochain numéro libre est proposé tout de suite.
+            if (!sameNumber && !numberTouched) form.Number = result.Suggested;
         }
         catch (BusinessRuleException ex)
         {
@@ -223,6 +230,43 @@ public partial class DocumentFormModal
             numberCheckPending = false;
             StateHasChanged();
         }
+    }
+
+    /// <summary>Bascule entre « nouveau numéro (ancien archivé) » et « corriger sous le même numéro ».</summary>
+    private async Task SetNewNumberModeAsync(bool value)
+    {
+        if (editingC12 is null || newNumberMode == value) return;
+        newNumberMode = value;
+        numberTouched = false;
+        form.Number = value ? "" : DocumentView.C12Number(editingC12.Number);
+        await CheckNumberNowAsync();
+    }
+
+    /// <summary>Réaffectation : reprend le matériel d'un C12 du détenteur actuel, toujours détenu par lui.</summary>
+    private void ReassignFromC12(DocumentRow doc)
+    {
+        var held = References.Equipment
+            .Where(e => e.CurrentAssignmentPersonnelId == form.SourcePersonnelId).Select(e => e.Id).ToHashSet();
+        var ids = doc.Items.Select(i => i.EquipmentId).Where(id => !string.IsNullOrEmpty(id) && held.Contains(id!))
+            .Distinct().Cast<string>().ToList();
+        form.EquipmentIds = ids;
+        form.EquipmentComponentsSelection = [];
+        foreach (var item in doc.Items.Where(i => !string.IsNullOrEmpty(i.EquipmentId) && !string.IsNullOrEmpty(i.ComponentId) && ids.Contains(i.EquipmentId!)))
+        {
+            if (!form.EquipmentComponentsSelection.TryGetValue(item.EquipmentId!, out var list)) form.EquipmentComponentsSelection[item.EquipmentId!] = list = [];
+            list.Add(item.ComponentId!);
+        }
+        // Même structure : le nouveau bénéficiaire est choisi parmi le personnel de la structure du détenteur actuel.
+        var holder = References.Personnel.FirstOrDefault(p => p.Id == form.SourcePersonnelId);
+        if (!string.IsNullOrEmpty(holder?.OrganizationalUnitId)) form.TargetUnitId = holder.OrganizationalUnitId!;
+        if (form.PersonnelId.Length > 0 && !EligiblePersonnel.Any(p => p.Id == form.PersonnelId)) form.PersonnelId = "";
+        var number = DocumentView.C12Number(doc.DisplayNumber);
+        form.Title = isAr ? $"إعادة تخصيص عتاد السند C12 رقم {number}" : $"Réaffectation du matériel du C12 N° {number}";
+        if (form.MovementReason.Trim().Length == 0)
+            form.MovementReason = isAr ? $"إعادة تخصيص العتاد المسلم بموجب السند C12 رقم {number}" : $"Réaffectation du matériel remis par le C12 N° {number}";
+        reassignedFromNumber = number;
+        activeTab = "equipment";
+        ScheduleNumberCheck();
     }
 
     private void OnNumberInput(ChangeEventArgs e)
@@ -270,6 +314,7 @@ public partial class DocumentFormModal
     {
         form.SourcePersonnelId = e.Value?.ToString() ?? "";
         form.EquipmentIds = [];
+        reassignedFromNumber = null;
         ScheduleNumberCheck();
     }
 
@@ -581,7 +626,9 @@ public partial class DocumentFormModal
         {
             var payload = form.Copy();
             DocumentActionResult result = editingC12 is not null
-                ? await Dispatcher.SendAsync(new EditC12ItemsCommand(editingC12.Id, payload))
+                ? newNumberMode
+                    ? await Dispatcher.SendAsync(new ReplaceC12Command(editingC12.Id, payload))
+                    : await Dispatcher.SendAsync(new EditC12ItemsCommand(editingC12.Id, payload))
                 : editingStandalone is not null
                     ? await Dispatcher.SendAsync(new EditStandaloneDocumentCommand(editingStandalone.Id, payload))
                     : await Dispatcher.SendAsync(new CreateDocumentCommand(payload));

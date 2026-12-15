@@ -16,6 +16,13 @@ data/
 *.db-journal
 *.db-shm
 *.db-wal
+*.sqlite
+*.sqlite3
+*.sqlite-journal
+*.bak
+backups/
+base-de-travail.json
+_livrables/
 *.log
 diagnostic.txt
 publish/

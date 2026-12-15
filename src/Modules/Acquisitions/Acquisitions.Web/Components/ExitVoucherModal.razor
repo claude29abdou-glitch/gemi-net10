@@ -72,7 +72,7 @@ else
                 {
                     <text> (@ComponentCount @L.Tr("composant(s)", "مكوّن"))</text>
                 }
-                · @ConsumableCount @L.Tr("unité(s) accessoires / consommables", "وحدة ملحقات / مستهلكات")
+                · @ConsumableCount @L.Tr("accessoire(s) sans N° de série (matériel)", "ملحق بدون رقم تسلسلي (عتاد)")
             </span>
             <button type="button" @onclick="OnClose" class="rounded-xl border border-slate-300 px-4 py-2 text-sm font-bold">@L.Tr("Annuler", "إلغاء")</button>
             <button type="button" disabled="@Saving" @onclick="Submit" class="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-5 py-2 text-sm font-black text-white disabled:opacity-50">
@@ -141,38 +141,21 @@ else
                             <span class="text-center font-mono text-sm font-black text-slate-500">@AcqUi.Pad2(lineIndex + 1)</span>
                             <select value="@line.Kind" @onchange='e => { Touch(line); line.Kind = e.Value?.ToString() ?? "equipment"; }' class="@AcqUi.FieldClass" aria-label="@L.Tr("Type", "النوع")">
                                 <option value="equipment">@L.Tr("Équipement (N° série)", "عتاد (رقم تسلسلي)")</option>
-                                <option value="consumable">@L.Tr("Accessoire / consommable", "ملحق / مستهلك")</option>
+                                <option value="consumable">@L.Tr("Accessoire (sans N° de série)", "ملحق (بدون رقم تسلسلي)")</option>
                             </select>
-                            @if (line.Kind == "equipment")
-                            {
-                                <input @bind="line.Designation" @bind:after="() => Touch(line)" class="@AcqUi.FieldClass" aria-label="@L.Tr("Désignation", "التسمية")" />
-                                <select value="@line.CategoryId" @onchange="e => SetCategory(line, e.Value?.ToString())" class="@AcqUi.FieldClass" aria-label="@L.Tr("Catégorie", "الصنف")">
-                                    <CategoryOptions Categories="Categories" IsConsumable="false" />
-                                </select>
-                                <SearchSelect Options="Choices.Brands" Value="@line.Brand" ValueChanged="v => { line.Brand = v; Touch(line); }"
-                                              AddAsync="Choices.AddBrandAsync" IsAr="L.IsAr" Placeholder="@L.Tr("Marque…", "العلامة…")"
-                                              SearchPlaceholder="@L.Tr("Chercher ou saisir une marque", "ابحث أو اكتب علامة")" EmptyLabel="@L.Tr("— Sans marque —", "— بدون علامة —")"
-                                              AddLabel="@L.Tr("Ajouter la marque", "إضافة العلامة")" />
-                                <SearchSelect Options="Choices.ModelsOf(line.Brand)" Value="@line.Model" ValueChanged="v => { line.Model = v; Touch(line); }"
-                                              AddAsync="Choices.AddModelFor(line.Brand)" IsAr="L.IsAr" Placeholder="@L.Tr("Modèle…", "النموذج…")"
-                                              SearchPlaceholder="@L.Tr("Chercher ou saisir un modèle", "ابحث أو اكتب نموذجا")" EmptyLabel="@L.Tr("— Sans modèle —", "— بدون نموذج —")"
-                                              AddLabel="@L.Tr("Ajouter le modèle", "إضافة النموذج")" />
-                            }
-                            else
-                            {
-                                <SearchSelect Class="col-span-2" Options="ConsumableOptions" Value="@line.ConsumableId" ValueChanged="v => { line.ConsumableId = v; Touch(line); }"
-                                              IsAr="L.IsAr" Placeholder="@L.Tr("— Nouvel article (désignation ci-contre) —", "— مادة جديدة (حسب التسمية) —")"
-                                              EmptyLabel="@L.Tr("— Nouvel article (désignation ci-contre) —", "— مادة جديدة (حسب التسمية) —")"
-                                              SearchPlaceholder="@L.Tr("Chercher un article en stock", "ابحث عن مادة في المخزون")" />
-                                @if (string.IsNullOrEmpty(line.ConsumableId))
-                                {
-                                    <input @bind="line.Designation" @bind:after="() => Touch(line)" placeholder="@L.Tr("Désignation, ex. Sacoche HP", "التسمية، مثال: حقيبة HP")" class="@AcqUi.FieldClass col-span-2" aria-label="@L.Tr("Désignation", "التسمية")" />
-                                }
-                                else
-                                {
-                                    <span class="col-span-2"></span>
-                                }
-                            }
+                            @* Tout article entré par C11 est du matériel (équipement), avec ou sans N° de série : jamais un consommable. *@
+                            <input @bind="line.Designation" @bind:after="() => Touch(line)" class="@AcqUi.FieldClass" aria-label="@L.Tr("Désignation", "التسمية")" />
+                            <select value="@line.CategoryId" @onchange="e => SetCategory(line, e.Value?.ToString())" class="@AcqUi.FieldClass" aria-label="@L.Tr("Catégorie", "الصنف")">
+                                <CategoryOptions Categories="Categories" IsConsumable="false" />
+                            </select>
+                            <SearchSelect Options="Choices.Brands" Value="@line.Brand" ValueChanged="v => { line.Brand = v; Touch(line); }"
+                                          AddAsync="Choices.AddBrandAsync" IsAr="L.IsAr" Placeholder="@L.Tr("Marque…", "العلامة…")"
+                                          SearchPlaceholder="@L.Tr("Chercher ou saisir une marque", "ابحث أو اكتب علامة")" EmptyLabel="@L.Tr("— Sans marque —", "— بدون علامة —")"
+                                          AddLabel="@L.Tr("Ajouter la marque", "إضافة العلامة")" />
+                            <SearchSelect Options="Choices.ModelsOf(line.Brand)" Value="@line.Model" ValueChanged="v => { line.Model = v; Touch(line); }"
+                                          AddAsync="Choices.AddModelFor(line.Brand)" IsAr="L.IsAr" Placeholder="@L.Tr("Modèle…", "النموذج…")"
+                                          SearchPlaceholder="@L.Tr("Chercher ou saisir un modèle", "ابحث أو اكتب نموذجا")" EmptyLabel="@L.Tr("— Sans modèle —", "— بدون نموذج —")"
+                                          AddLabel="@L.Tr("Ajouter le modèle", "إضافة النموذج")" />
                             <input type="number" min="0" value="@line.Quantity" @onchange="e => SetQuantity(line, e.Value)" class="@AcqUi.FieldClass text-center font-mono" aria-label="@L.Tr("Qté", "العدد")" />
                             @if (string.IsNullOrEmpty(line.LineId))
                             {
@@ -343,7 +326,7 @@ else
                 }
                 <div class="flex flex-wrap gap-2">
                     <button type="button" @onclick='() => AddExtraLine("equipment")' class="inline-flex items-center gap-1.5 rounded-lg border border-teal-300 bg-white px-3 py-1.5 text-xs font-black text-teal-800 hover:bg-teal-50"><Icon Name="Plus" Class="h-4 w-4" />@L.Tr("Équipement hors O.M", "عتاد خارج أمر التحرك")</button>
-                    <button type="button" @onclick='() => AddExtraLine("consumable")' class="inline-flex items-center gap-1.5 rounded-lg border border-cyan-300 bg-white px-3 py-1.5 text-xs font-black text-cyan-800 hover:bg-cyan-50"><Icon Name="Plus" Class="h-4 w-4" />@L.Tr("Accessoire / consommable", "ملحق / مستهلك")</button>
+                    <button type="button" @onclick='() => AddExtraLine("consumable")' class="inline-flex items-center gap-1.5 rounded-lg border border-cyan-300 bg-white px-3 py-1.5 text-xs font-black text-cyan-800 hover:bg-cyan-50"><Icon Name="Plus" Class="h-4 w-4" />@L.Tr("Accessoire (sans N° de série)", "ملحق (بدون رقم تسلسلي)")</button>
                 </div>
             </div>
         </ChildContent>

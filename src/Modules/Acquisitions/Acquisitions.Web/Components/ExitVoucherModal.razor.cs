@@ -12,6 +12,10 @@ namespace GEMI.Modules.Acquisitions.Web.Components;
 public partial class ExitVoucherModal
 {
     [Inject] private IJSRuntime JS { get; set; } = default!;
+    [Inject] private GEMI.SharedKernel.Application.IDispatcher Dispatcher { get; set; } = default!;
+
+    private BrandModelChoices? brandModels;
+    private BrandModelChoices Choices => brandModels ??= new BrandModelChoices(Dispatcher, message => { error = message; StateHasChanged(); });
 
     [Parameter, EditorRequired] public AcquisitionOrderRow Order { get; set; } = default!;
     [Parameter, EditorRequired] public AcquisitionReferences References { get; set; } = default!;
@@ -83,6 +87,7 @@ public partial class ExitVoucherModal
     {
         if (initialized) return;
         initialized = true;
+        Choices.Load(References.BrandModels);
         voucherNumber = !string.IsNullOrEmpty(Order.ExitVoucherNumber) ? Order.ExitVoucherNumber : Order.ReferenceNumber;
         voucherDate = AcqUi.Today();
         lines = Order.Lines
@@ -345,23 +350,12 @@ public partial class ExitVoucherModal
             var name = line.Designation.Trim().Length > 0
                 ? L.Tr($"Ligne {index + 1} « {line.Designation.Trim()} »", $"السطر {index + 1} «{line.Designation.Trim()}»")
                 : L.Tr($"Ligne {index + 1}", $"السطر {index + 1}");
-            if (line.Kind == "equipment")
+            if (line.Kind != "equipment")
             {
+                // Accessoire du bon de sortie : du matériel sans N° de série (une fiche par unité), jamais un consommable.
+                if (line.Designation.Trim().Length == 0) Flag(line, L.Tr($"{name} : indiquez la désignation.", $"{name}: أدخل التسمية."));
                 if (string.IsNullOrEmpty(line.CategoryId)) Flag(line, L.Tr($"{name} : choisissez la catégorie.", $"{name}: اختر صنف العتاد."));
-                if (line.Components.Any(c => string.IsNullOrWhiteSpace(c.Designation)))
-                {
-                    Flag(line, L.Tr($"{name} : donnez une désignation à chaque composant.", $"{name}: أدخل تسمية كل مكوّن."));
-                }
-                var ownSerial = ItemCarriesOwnSerial(line.Components);
-                foreach (var row in line.Rows.Take(quantity))
-                {
-                    if (ownSerial) serialOwners.Add((row.SerialNumber, line.Key));
-                    foreach (var component in line.Components.Where(c => c.TracksSerial))
-                    {
-                        serialOwners.Add((row.ComponentSerials.GetValueOrDefault(component.Key), line.Key));
-                    }
-                }
-                foreach (var row in line.Rows.Take(quantity))
+                for (var unit = 0; unit < quantity; unit++)
                 {
                     equipment.Add(new ExitVoucherEquipmentForm
                     {
@@ -370,36 +364,47 @@ public partial class ExitVoucherModal
                         Designation = line.Designation,
                         Brand = line.Brand,
                         Model = line.Model,
-                        // Un lot bureautique n'a pas de N° de série propre (son unité centrale le porte) ;
-                        // un portable / tout-en-un garde celui de l'appareil.
-                        SerialNumber = ownSerial ? row.SerialNumber : "",
-                        InventoryNumber = row.InventoryNumber,
-                        Components = line.Components.Select(c => new AcquiredComponentInput
-                        {
-                            ComponentType = c.ComponentType,
-                            Designation = c.Designation.Trim(),
-                            Brand = c.Brand,
-                            Model = c.Model,
-                            CategoryId = c.CategoryId,
-                            SerialNumber = c.TracksSerial ? row.ComponentSerials.GetValueOrDefault(c.Key, "").Trim() : "",
-                            Quantity = c.TracksSerial ? 1 : Math.Clamp(c.Quantity == 0 ? 1 : c.Quantity, 1, 999),
-                        }).ToList(),
                     });
                 }
+                continue;
             }
-            else
+            if (string.IsNullOrEmpty(line.CategoryId)) Flag(line, L.Tr($"{name} : choisissez la catégorie.", $"{name}: اختر صنف العتاد."));
+            if (line.Components.Any(c => string.IsNullOrWhiteSpace(c.Designation)))
             {
-                var article = References.Consumables.FirstOrDefault(c => c.Id == line.ConsumableId);
-                if (article is null && line.Designation.Trim().Length == 0)
+                Flag(line, L.Tr($"{name} : donnez une désignation à chaque composant.", $"{name}: أدخل تسمية كل مكوّن."));
+            }
+            var ownSerial = ItemCarriesOwnSerial(line.Components);
+            foreach (var row in line.Rows.Take(quantity))
+            {
+                if (ownSerial) serialOwners.Add((row.SerialNumber, line.Key));
+                foreach (var component in line.Components.Where(c => c.TracksSerial))
                 {
-                    Flag(line, L.Tr($"{name} : indiquez l’article consommable.", $"{name}: حدد المادة المستهلكة."));
+                    serialOwners.Add((row.ComponentSerials.GetValueOrDefault(component.Key), line.Key));
                 }
-                consumables.Add(new ExitVoucherConsumableForm
+            }
+            foreach (var row in line.Rows.Take(quantity))
+            {
+                equipment.Add(new ExitVoucherEquipmentForm
                 {
                     LineId = string.IsNullOrEmpty(line.LineId) ? null : line.LineId,
-                    ConsumableId = string.IsNullOrEmpty(line.ConsumableId) ? null : line.ConsumableId,
-                    Designation = article?.Designation ?? line.Designation,
-                    Quantity = quantity,
+                    CategoryId = line.CategoryId,
+                    Designation = line.Designation,
+                    Brand = line.Brand,
+                    Model = line.Model,
+                    // Un lot bureautique n'a pas de N° de série propre (son unité centrale le porte) ;
+                    // un portable / tout-en-un garde celui de l'appareil.
+                    SerialNumber = ownSerial ? row.SerialNumber : "",
+                    InventoryNumber = row.InventoryNumber,
+                    Components = line.Components.Select(c => new AcquiredComponentInput
+                    {
+                        ComponentType = c.ComponentType,
+                        Designation = c.Designation.Trim(),
+                        Brand = c.Brand,
+                        Model = c.Model,
+                        CategoryId = c.CategoryId,
+                        SerialNumber = c.TracksSerial ? row.ComponentSerials.GetValueOrDefault(c.Key, "").Trim() : "",
+                        Quantity = c.TracksSerial ? 1 : Math.Clamp(c.Quantity == 0 ? 1 : c.Quantity, 1, 999),
+                    }).ToList(),
                 });
             }
         }

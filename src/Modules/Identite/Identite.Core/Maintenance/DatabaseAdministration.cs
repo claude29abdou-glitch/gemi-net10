@@ -290,7 +290,7 @@ public sealed partial class DatabaseAdministration(
             {
                 logger.LogError(ex, "Restore audit log failed");
             }
-            return $"Sauvegarde restaurée. Copie de sécurité de l’ancienne base : {safety}. Redémarrez LOGECI puis reconnectez-vous.";
+            return $"Sauvegarde restaurée. Copie de sécurité de l’ancienne base : {safety}. Redémarrez SIGMAT puis reconnectez-vous.";
         }
         finally
         {
@@ -316,7 +316,7 @@ public sealed partial class DatabaseAdministration(
             throw new BusinessRuleException("Le fichier est endommagé (contrôle d’intégrité échoué).", 400);
         }
         var tables = (await candidate.QueryAsync<string>("SELECT name FROM sqlite_master WHERE type = 'table'")).ToHashSet();
-        if (RequiredTables.Any(t => !tables.Contains(t))) throw new BusinessRuleException("Ce fichier n’est pas une base LOGECI.", 400);
+        if (RequiredTables.Any(t => !tables.Contains(t))) throw new BusinessRuleException("Ce fichier n’est pas une base SIGMAT.", 400);
         if (await candidate.ExecuteScalarAsync<long?>("SELECT 1 FROM users WHERE role = 'ADMIN' LIMIT 1") is null)
         {
             throw new BusinessRuleException("La sauvegarde ne contient aucun compte administrateur.", 400);

@@ -1,4 +1,4 @@
-@* Onglet SQL Server des Paramètres, section 4 : migration de la base SQLite vers une base SQL Server, bascule de GEMI sur cette base et retour à SQLite (étape 5B, ajout .NET). *@
+@* Onglet SQL Server des Paramètres, section 4 : migration de la base SQLite vers une base SQL Server, bascule de SIGMAT sur cette base et retour à SQLite (étape 5B, ajout .NET). *@
 @using GEMI.Modules.Identite.Contracts
 @using Microsoft.Extensions.DependencyInjection
 @inject IDispatcher Dispatcher
@@ -10,8 +10,8 @@
         <div>
             <h3 class="text-base font-black text-slate-800">@Tr("Migrer les données vers une base SQL Server", "ترحيل البيانات إلى قاعدة SQL Server")</h3>
             <p class="mt-1 text-xs text-slate-600">
-                @Tr("Crée une nouvelle base sur le serveur enregistré ci-dessus et y copie toutes les tables de GEMI, puis relit chaque table pour vérifier qu’elle est identique. Sans bascule, GEMI continue de travailler sur SQLite ; avec bascule, GEMI travaille ensuite sur cette base SQL Server.",
-                    "يُنشئ قاعدة جديدة على الخادم المسجل أعلاه وينسخ إليها جميع جداول GEMI، ثم يعيد قراءة كل جدول للتحقق من تطابقه. بدون تحويل، يواصل GEMI العمل على SQLite؛ مع التحويل، يعمل GEMI بعد ذلك على قاعدة SQL Server هذه.")
+                @Tr("Crée une nouvelle base sur le serveur enregistré ci-dessus et y copie toutes les tables de SIGMAT, puis relit chaque table pour vérifier qu’elle est identique. Sans bascule, SIGMAT continue de travailler sur SQLite ; avec bascule, SIGMAT travaille ensuite sur cette base SQL Server.",
+                    "يُنشئ قاعدة جديدة على الخادم المسجل أعلاه وينسخ إليها جميع جداول SIGMAT، ثم يعيد قراءة كل جدول للتحقق من تطابقه. بدون تحويل، يواصل SIGMAT العمل على SQLite؛ مع التحويل، يعمل SIGMAT بعد ذلك على قاعدة SQL Server هذه.")
             </p>
         </div>
     </div>
@@ -33,7 +33,7 @@
         <div class="mt-4 rounded-xl border border-indigo-200 bg-indigo-50 p-4">
             <p class="flex items-start gap-2 text-sm font-bold text-indigo-900">
                 <Icon Name="Database" Class="mt-0.5 h-4 w-4 shrink-0" />
-                <span>@Tr("GEMI travaille sur la base SQL Server", "يعمل GEMI على قاعدة SQL Server") <span dir="ltr" class="font-black">@state.WorkingDatabase</span>.</span>
+                <span>@Tr("GEMI travaille sur la base SQL Server", "يعمل SIGMAT على قاعدة SQL Server") <span dir="ltr" class="font-black">@state.WorkingDatabase</span>.</span>
             </p>
             <p class="mt-1 text-xs text-indigo-800">
                 @Tr("La synchronisation et la restauration d’une sauvegarde .db sont désactivées ; les sauvegardes restent des fichiers .db exportés depuis SQL Server.",
@@ -72,7 +72,7 @@
         <label class="mt-3 flex items-start gap-2 text-xs text-slate-700">
             <input type="checkbox" class="mt-0.5 h-4 w-4 accent-indigo-700" @bind="switchAfter" disabled="@busy" />
             <span>
-                <span class="font-bold">@Tr("Basculer GEMI sur la nouvelle base une fois la copie vérifiée", "تحويل GEMI إلى القاعدة الجديدة بعد التحقق من النسخ")</span>
+                <span class="font-bold">@Tr("Basculer SIGMAT sur la nouvelle base une fois la copie vérifiée", "تحويل SIGMAT إلى القاعدة الجديدة بعد التحقق من النسخ")</span>
                 <span class="block text-[11px] text-slate-500">@Tr("Pendant la copie, les enregistrements sont mis en attente. Retour possible à tout moment avec « Revenir à SQLite ».", "أثناء النسخ تُؤجَّل عمليات الحفظ. يمكن الرجوع في أي وقت عبر « الرجوع إلى SQLite ».")</span>
             </span>
         </label>
@@ -160,8 +160,8 @@
         if (!await Confirm.AskAsync(new ConfirmRequest(
                 Tr("Migrer vers SQL Server ?", "الترحيل إلى SQL Server؟"),
                 $"{state!.Server} / {name}\n" + (switchAfter
-                    ? Tr("La base SQL Server sera créée et remplie, puis GEMI travaillera dessus (tous les postes).", "ستُنشأ قاعدة SQL Server وتُملأ، ثم يعمل GEMI عليها (جميع الأجهزة).")
-                    : Tr("La base SQL Server sera créée et remplie. GEMI reste sur SQLite.", "ستُنشأ قاعدة SQL Server وتُملأ. يبقى GEMI على SQLite.")),
+                    ? Tr("La base SQL Server sera créée et remplie, puis SIGMAT travaillera dessus (tous les postes).", "ستُنشأ قاعدة SQL Server وتُملأ، ثم يعمل SIGMAT عليها (جميع الأجهزة).")
+                    : Tr("La base SQL Server sera créée et remplie. SIGMAT reste sur SQLite.", "ستُنشأ قاعدة SQL Server وتُملأ. يبقى SIGMAT على SQLite.")),
                 Tone: switchAfter ? "danger" : "info",
                 ConfirmLabel: switchAfter ? Tr("Migrer et basculer", "ترحيل وتحويل") : Tr("Migrer", "ترحيل"))))
         {
@@ -174,7 +174,7 @@
         {
             result = await Api(api => api.MigrateAsync(name, switchAfter));
             message = ("success", result.Switched
-                ? Tr("Migration vérifiée : GEMI travaille maintenant sur SQL Server.", "تم التحقق من الترحيل: يعمل GEMI الآن على SQL Server.")
+                ? Tr("Migration vérifiée : SIGMAT travaille maintenant sur SQL Server.", "تم التحقق من الترحيل: يعمل SIGMAT الآن على SQL Server.")
                 : Tr("Migration terminée : toutes les données sont dans SQL Server.", "اكتمل الترحيل: جميع البيانات موجودة في SQL Server."));
             state = await Api(api => api.GetStateAsync());
         }
@@ -203,7 +203,7 @@
         try
         {
             var back = await Api(api => api.SwitchBackToSqliteAsync());
-            message = ("success", $"{Tr("GEMI travaille de nouveau sur SQLite", "يعمل GEMI مجدداً على SQLite")} ({back.Rows} {Tr("lignes", "سطر")})."
+            message = ("success", $"{Tr("GEMI travaille de nouveau sur SQLite", "يعمل SIGMAT مجدداً على SQLite")} ({back.Rows} {Tr("lignes", "سطر")})."
                 + (back.PreviousDatabaseBackup is null ? "" : $" {Tr("Ancien gemi.db", "gemi.db القديم")} : {back.PreviousDatabaseBackup}"));
             state = await Api(api => api.GetStateAsync());
         }

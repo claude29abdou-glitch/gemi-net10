@@ -1,10 +1,10 @@
 ===============================================================================
-LOGECI / GEMI - GUIDE DE DÉPLOIEMENT MICROSOFT SQL SERVER
-دليل نشر قاعدة بيانات LOGECI على خادم Microsoft SQL Server
+SIGMAT - GUIDE DE DÉPLOIEMENT MICROSOFT SQL SERVER
+دليل نشر قاعدة بيانات SIGMAT على خادم Microsoft SQL Server
 ===============================================================================
 
 Ce pack contient tout le nécessaire pour déployer et connecter la base de données
-LOGECI (Gestion des Équipements et Consommables Informatiques) sur votre serveur SQL Server.
+SIGMAT (Gestion des Équipements et Consommables Informatiques) sur votre serveur SQL Server.
 
 Contenu du pack :
 -----------------

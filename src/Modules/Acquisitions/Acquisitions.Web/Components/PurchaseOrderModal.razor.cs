@@ -2,6 +2,7 @@ using GEMI.Modules.Acquisitions.Core.Features.Orders;
 using GEMI.Modules.Consommables.Contracts;
 using GEMI.SharedKernel.Catalog;
 using GEMI.SharedKernel.Import;
+using GEMI.SharedUI.Components;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Forms;
 
@@ -33,6 +34,8 @@ public partial class PurchaseOrderModal
         public decimal Quantity { get; set; } = 1;
         public decimal UnitPrice { get; set; }
         public Dictionary<string, string> Metadata { get; set; } = [];
+        /// <summary>Détails et spécifications facultatifs : grisés tant que l'utilisateur ne choisit pas de les renseigner.</summary>
+        public bool DetailsEnabled { get; set; }
     }
 
     private sealed class SelectedReceipt
@@ -81,12 +84,21 @@ public partial class PurchaseOrderModal
                     Quantity = line.Quantity == 0 ? 1 : line.Quantity,
                     UnitPrice = line.UnitPrice,
                     Metadata = metadata,
+                    DetailsEnabled = HasDetails(metadata),
                 };
             }).ToList()
             : new List<LineRow> { NewLine() };
     }
 
     private LineRow NewLine() => new() { CategoryId = ConsumableCategories.FirstOrDefault()?.Id ?? "" };
+
+    private static bool HasDetails(Dictionary<string, string> metadata) =>
+        metadata.Any(kv => kv.Key != "manufacturer" && kv.Key != ConsumableReference.Key && !string.IsNullOrWhiteSpace(kv.Value));
+
+    private IReadOnlyList<ChoiceOption> ArticleOptions(string categoryId) => Consumables
+        .Where(a => string.IsNullOrEmpty(categoryId) || a.CategoryId == categoryId)
+        .Select(a => new ChoiceOption(a.Id, ConsumableReference.WithDesignation(a.Designation, a.MetadataJson), a.Code))
+        .ToList();
 
     private static Dictionary<string, string> ToDictionary(System.Text.Json.Nodes.JsonObject metadata) =>
         metadata.ToDictionary(kv => kv.Key, kv => EquipmentCatalog.MetadataText(kv.Value));
@@ -126,6 +138,7 @@ public partial class PurchaseOrderModal
         line.UnitOfMeasure = First(article.UnitOfMeasure, "Unité");
         if (metadata.GetValueOrDefault("manufacturer") is { Length: > 0 } brand) line.Brand = brand;
         line.Metadata = metadata;
+        line.DetailsEnabled = HasDetails(metadata);
     }
 
     private void ChangeBrand(LineRow line, string? brand)
@@ -267,7 +280,10 @@ public partial class PurchaseOrderModal
                 UnitOfMeasure = First(line.UnitOfMeasure, "Unité"),
                 Quantity = line.Quantity == 0 ? 1 : line.Quantity,
                 UnitPrice = line.UnitPrice,
-                Metadata = new Dictionary<string, string>(line.Metadata),
+                // Détails non activés : seules la marque (manufacturer) et la référence fabricant sont conservées.
+                Metadata = line.DetailsEnabled
+                    ? new Dictionary<string, string>(line.Metadata)
+                    : line.Metadata.Where(kv => kv.Key is "manufacturer" or ConsumableReference.Key).ToDictionary(kv => kv.Key, kv => kv.Value),
             };
         }).ToList();
         return OnSubmit.InvokeAsync(form);

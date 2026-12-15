@@ -98,6 +98,16 @@ internal sealed partial class DocumentEngine(
         return normalized;
     }
 
+    /// <summary>Marque écrite dans les notes d'un C12 remplacé (ReplaceC12Command) : son numéro reste réservé à l'archive.</summary>
+    public const string ReplacedMark = "Remplacé par le ";
+
+    /// <summary>Numéros occupés : documents actifs, plus les C12 remplacés (archivés sous leur numéro d'origine).</summary>
+    private const string ReservedNumberColumn = "CASE WHEN status = 'Cancelled' THEN cancelled_original_number ELSE number END";
+    private const string ReservedNumberFilter = """
+        ((status <> 'Cancelled' AND instr(number, '_ANNULE_') = 0)
+         OR (status = 'Cancelled' AND cancelled_original_number IS NOT NULL AND instr(COALESCE(notes, ''), 'Remplacé par le ') > 0))
+        """;
+
     public async Task<string> NextAnnualNumberAsync(string type, int year, string? movementKind = null, bool consumablesOnly = false)
     {
         var normalized = (type ?? "").Trim().ToUpperInvariant();
@@ -106,9 +116,9 @@ internal sealed partial class DocumentEngine(
         if (year is < 1900 or > 9999) throw new BusinessRuleException("Année de numérotation invalide", 400);
 
         await FreeCancelledNumbersAsync(normalized);
-        var numbers = await db.QueryAsync<string>("""
-            SELECT number FROM accounting_documents
-            WHERE type = @type AND status <> 'Cancelled' AND instr(number, '_ANNULE_') = 0
+        var numbers = await db.QueryAsync<string>($"""
+            SELECT {ReservedNumberColumn} FROM accounting_documents
+            WHERE type = @type AND {ReservedNumberFilter}
             """, new { type = normalized });
         // La série principale accepte aussi « NN/AAAA » nu ; les séries C12R / C12C exigent leur préfixe.
         var pattern = prefix == normalized
@@ -120,8 +130,14 @@ internal sealed partial class DocumentEngine(
             var match = pattern.Match((number ?? "").Trim());
             if (match.Success && int.TryParse(match.Groups[1].Value, out var sequence) && sequence > 0) used.Add(sequence);
         }
-        var candidate = 1;
-        while (used.Contains(candidate)) candidate++;
+        // C11 : demande utilisateur (2026-12-09) — toujours « dernier numéro + 1 », sans reprendre les trous.
+        int candidate;
+        if (normalized == "C11") candidate = used.Count == 0 ? 1 : used.Max() + 1;
+        else
+        {
+            candidate = 1;
+            while (used.Contains(candidate)) candidate++;
+        }
         return $"{prefix} {candidate:00}/{year}";
     }
 
@@ -137,13 +153,22 @@ internal sealed partial class DocumentEngine(
             _ => (1, 999999),
         };
         await FreeCancelledNumbersAsync(normalized);
-        var numbers = await db.QueryAsync<string>("""
-            SELECT number FROM accounting_documents
-            WHERE type = @type AND status <> 'Cancelled' AND instr(number, '_ANNULE_') = 0
+        var numbers = await db.QueryAsync<string>($"""
+            SELECT {ReservedNumberColumn} FROM accounting_documents
+            WHERE type = @type AND {ReservedNumberFilter}
             """, new { type = normalized });
         var used = numbers.Select(n => long.TryParse(Regex.Replace(n ?? "", @"\D", ""), out var v) ? v : 0).Where(v => v > 0).ToHashSet();
         long candidate = start;
-        while (candidate <= end && used.Contains(candidate)) candidate++;
+        if (normalized == "C11")
+        {
+            // C11 : « dernier numéro + 1 » dans la plage, sans reprendre les trous.
+            var inRange = used.Where(v => v >= start && v <= end).ToList();
+            if (inRange.Count > 0) candidate = inRange.Max() + 1;
+        }
+        else
+        {
+            while (candidate <= end && used.Contains(candidate)) candidate++;
+        }
         if (candidate > end) throw new BusinessRuleException($"La plage de numérotation {normalized} est épuisée", 400);
         return candidate.ToString();
     }
@@ -173,9 +198,9 @@ internal sealed partial class DocumentEngine(
         }
         var normalized = $"{prefix} {int.Parse(match.Groups[1].Value):00}/{match.Groups[2].Value}";
         var key = C12SeriesKey(normalized);
-        var others = await db.QueryAsync<string>("""
-            SELECT number FROM accounting_documents
-            WHERE type = 'C12' AND id <> @documentId AND status <> 'Cancelled' AND instr(number, '_ANNULE_') = 0
+        var others = await db.QueryAsync<string>($"""
+            SELECT {ReservedNumberColumn} FROM accounting_documents
+            WHERE type = 'C12' AND id <> @documentId AND {ReservedNumberFilter}
             """, new { documentId = documentId ?? "" });
         if (others.Any(n => C12SeriesKey(n) == key))
         {
@@ -364,14 +389,6 @@ internal sealed partial class DocumentEngine(
             {
                 throw new BusinessRuleException("Sélectionnez au moins un équipement ou article consommable pour le C12", 400);
             }
-            if (movementKind == "restitution" && requestedConsumables.Count > 0)
-            {
-                throw new BusinessRuleException("لا يوجد استرجاع (إعادة إدماج) للمستهلكات: سند C12 الاسترجاع خاص بالعتاد غير المستهلك", 400);
-            }
-            if (movementKind == "reassignment" && requestedConsumables.Count > 0)
-            {
-                throw new BusinessRuleException("La réaffectation directe des consommables n’est pas prise en charge", 400);
-            }
             if (movementKind == "reassignment")
             {
                 if (sourcePerson is null) throw new BusinessRuleException("Sélectionnez le détenteur actuel pour une réaffectation directe", 400);
@@ -416,12 +433,14 @@ internal sealed partial class DocumentEngine(
                 var unavailable = selectedConsumables.FirstOrDefault(c => c.Quantity > c.Item.StockQuantity);
                 if (unavailable.Item is not null) throw new BusinessRuleException($"Stock insuffisant pour {unavailable.Item.Designation}", 409);
             }
-            if (movementKind == "restitution")
+            if (movementKind is "restitution" or "reassignment")
             {
+                // Réintégration : dotation du bénéficiaire ; réaffectation : dotation du détenteur actuel.
+                var holderId = movementKind == "restitution" ? selectedPerson.Id : sourcePerson!.Id;
                 for (var i = 0; i < selectedConsumables.Count; i++)
                 {
                     var c = selectedConsumables[i];
-                    var outstanding = await consumables.GetOutstandingAsync(c.Item.Id, selectedPerson.Id);
+                    var outstanding = await consumables.GetOutstandingAsync(c.Item.Id, holderId);
                     if (c.Quantity > outstanding)
                     {
                         throw new BusinessRuleException(
@@ -668,7 +687,9 @@ internal sealed partial class DocumentEngine(
         for (var i = 0; i < selectedConsumables.Count; i++)
         {
             var (article, quantity, _) = selectedConsumables[i];
-            await InsertLineAsync(new LineInsert(docId, lineOrder + i + 1, null, null, article.Id, article.Code, article.Designation,
+            // Désignation suivie de la référence fabricant (« Toner HP 83A — CF283A »), demande utilisateur 2026-12-09.
+            await InsertLineAsync(new LineInsert(docId, lineOrder + i + 1, null, null, article.Id, article.Code,
+                ConsumableReference.WithDesignation(article.Designation, article.MetadataJson),
                 article.UnitOfMeasure, null, null, quantity, quantity,
                 movementKind == "restitution" ? article.StockQuantity + quantity : article.StockQuantity - quantity,
                 article.Code, "", targetUnit?.Name ?? "", null, null));
@@ -721,10 +742,6 @@ internal sealed partial class DocumentEngine(
             lines.Where(l => !string.IsNullOrEmpty(l.ComponentId)).Select(l => l.ComponentId!).ToList());
 
         await equipment.ValidateC12Async(request);
-        if (movementKind == "reassignment" && consumableLines.Count > 0)
-        {
-            throw new BusinessRuleException("Les consommables ne peuvent pas être réaffectés directement", 400);
-        }
         var stocks = new Dictionary<string, ConsumableStockDto?>();
         foreach (var line in consumableLines) stocks[line.ConsumableId!] = await consumables.GetAsync(line.ConsumableId!);
         var existingLines = consumableLines.Where(l => stocks[l.ConsumableId!] is not null).ToList();
@@ -733,11 +750,13 @@ internal sealed partial class DocumentEngine(
             var unavailable = existingLines.FirstOrDefault(l => stocks[l.ConsumableId!]!.StockQuantity < (l.QuantityDelivered ?? 0));
             if (unavailable is not null) throw new BusinessRuleException($"Stock insuffisant pour {unavailable.Nomenclature}", 409);
         }
-        if (movementKind == "restitution")
+        var sourcePersonnelId = snapshot.Node("source_personnel")["id"];
+        if (movementKind is "restitution" or "reassignment")
         {
+            var holderId = movementKind == "restitution" ? doc.PersonnelId : sourcePersonnelId;
             foreach (var line in existingLines)
             {
-                var outstanding = string.IsNullOrEmpty(doc.PersonnelId) ? 0 : await consumables.GetOutstandingAsync(line.ConsumableId!, doc.PersonnelId);
+                var outstanding = string.IsNullOrEmpty(holderId) ? 0 : await consumables.GetOutstandingAsync(line.ConsumableId!, holderId);
                 if ((line.QuantityDelivered ?? 0) > outstanding)
                 {
                     throw new BusinessRuleException($"La dotation restante de {line.Nomenclature} est insuffisante pour cette réintégration", 409);
@@ -784,6 +803,11 @@ internal sealed partial class DocumentEngine(
             if (movementKind == "restitution")
             {
                 await consumables.ReintegrateAsync(operation);
+            }
+            else if (movementKind == "reassignment")
+            {
+                // Le stock ne bouge pas : la dotation passe du détenteur au nouveau bénéficiaire.
+                await consumables.ReassignAsync(operation, sourcePersonnelId!);
             }
             else if (!await consumables.TryDistributeAsync(operation))
             {
@@ -837,8 +861,10 @@ internal sealed partial class DocumentEngine(
         var consumableLines = await db.QueryAsync<DocumentItem>("""
             SELECT * FROM accounting_document_lines WHERE document_id = @id AND consumable_id IS NOT NULL
             """, new { id = doc.Id });
+        // Une réaffectation n'a pas touché au stock : seuls ses mouvements sont supprimés.
         await consumables.RevertDocumentAsync(doc.Id,
-            consumableLines.Select(l => new ConsumableQuantity(l.ConsumableId!, l.QuantityDelivered ?? 0)).ToList(),
+            movementKind == "reassignment" ? []
+                : consumableLines.Select(l => new ConsumableQuantity(l.ConsumableId!, l.QuantityDelivered ?? 0)).ToList(),
             movementKind == "restitution");
     }
 

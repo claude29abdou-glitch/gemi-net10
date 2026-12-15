@@ -63,6 +63,12 @@ public interface IConsommablesApi
     Task ReintegrateAsync(ConsumableDistribution reintegration);
 
     /// <summary>
+    /// Réaffectation d'une dotation d'une personne à une autre, sans toucher au stock :
+    /// « REASSIGNMENT_OUT » (+quantité) pour le détenteur, « REASSIGNMENT_IN » (−quantité) pour le nouveau bénéficiaire.
+    /// </summary>
+    Task ReassignAsync(ConsumableDistribution assignment, string fromPersonnelId);
+
+    /// <summary>
     /// Annulation d'un document : une distribution rend les quantités au magasin, une réintégration les retire ;
     /// les mouvements du document sont supprimés.
     /// </summary>

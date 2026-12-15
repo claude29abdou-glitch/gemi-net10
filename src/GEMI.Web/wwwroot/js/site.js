@@ -140,16 +140,16 @@ document.addEventListener('keydown', (event) => {
   if (event.key === 'Enter' && event.target.closest?.('[data-enter-no-submit]')) event.preventDefault();
 }, true);
 
-// Écran « GEMI indisponible » (ex-components/ServerAvailability.jsx) : /api/organization-profile
+// Écran « SIGMAT indisponible » (ex-components/ServerAvailability.jsx) : /api/organization-profile
 // est vérifié toutes les 10 s (5 s d'attente au plus). Toute réponse HTTP, même une erreur, veut dire
-// que GEMI répond ; après 2 échecs de suite l'écran s'affiche, et il disparaît dès que GEMI répond.
+// que SIGMAT répond ; après 2 échecs de suite l'écran s'affiche, et il disparaît dès que SIGMAT répond.
 (() => {
   const overlay = document.getElementById('components-reconnect-modal');
   if (!overlay) return;
   const host = window.location.hostname.toLowerCase().replace(/^\[|\]$/g, '');
   overlay.dataset.remote = String(!['localhost', '127.0.0.1', '::1'].includes(host));
 
-  // États Blazor après lesquels le circuit est perdu : on recharge la page quand GEMI répond de nouveau.
+  // États Blazor après lesquels le circuit est perdu : on recharge la page quand SIGMAT répond de nouveau.
   const lostCircuit = ['components-reconnect-failed', 'components-reconnect-resume-failed', 'components-reconnect-rejected'];
   let failures = 0;
 
@@ -178,9 +178,19 @@ document.addEventListener('keydown', (event) => {
   setInterval(check, 10000);
 })();
 
-// Démarrage de Blazor avec reconnexion patiente (réseau local parfois instable).
+// Démarrage de Blazor avec reconnexion patiente (réseau local parfois instable). Délais accordés au serveur :
+// 2 min sans nouvelles avant de considérer la liaison perdue (mêmes valeurs que Program.cs, ping toutes les 15 s).
 if (window.Blazor && typeof window.Blazor.start === 'function') {
   window.Blazor.start({
     reconnectionOptions: { maxRetries: 60, retryIntervalMilliseconds: 2000 },
+    configureSignalR: (builder) => builder.withServerTimeout(120000).withKeepAliveInterval(15000),
+  });
+  // Retour sur l'onglet (ou réveil du PC) : reprise immédiate au lieu d'attendre le prochain essai.
+  document.addEventListener('visibilitychange', () => {
+    const overlay = document.getElementById('components-reconnect-modal');
+    const waiting = overlay && /components-reconnect-(show|failed)/.test(overlay.className);
+    if (document.visibilityState === 'visible' && waiting && typeof window.Blazor.reconnect === 'function') {
+      window.Blazor.reconnect();
+    }
   });
 }

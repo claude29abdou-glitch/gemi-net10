@@ -397,7 +397,14 @@ public partial class DocumentsPage : IDisposable
     private string DefaultAccountingUnitId()
     {
         var accounting = (references?.Units ?? []).Where(u => u.IsAccountingEntity).ToList();
-        return accounting.FirstOrDefault(u => !string.IsNullOrEmpty(u.ParentId))?.Id ?? accounting.FirstOrDefault()?.Id ?? "";
+        // L'unité qui détient le plus de matériel disponible en magasin passe en premier : sinon une unité
+        // comptable sans stock (ajoutée plus tard) devenait l'unité par défaut et la liste du C12 restait vide.
+        var stock = (references?.Equipment ?? [])
+            .Where(e => e.LogisticState == "InStock" && string.IsNullOrEmpty(e.CurrentAssignmentPersonnelId) && !string.IsNullOrEmpty(e.AccountingUnitId))
+            .GroupBy(e => e.AccountingUnitId!).ToDictionary(g => g.Key, g => g.Count());
+        var withStock = accounting.Where(u => !string.IsNullOrEmpty(u.ParentId) && stock.ContainsKey(u.Id))
+            .OrderByDescending(u => stock[u.Id]).FirstOrDefault();
+        return withStock?.Id ?? accounting.FirstOrDefault(u => !string.IsNullOrEmpty(u.ParentId))?.Id ?? accounting.FirstOrDefault()?.Id ?? "";
     }
 
     private async Task OpenFormAsync(DocumentFormSeed seed, bool reloadReferences = false)
@@ -438,7 +445,10 @@ public partial class DocumentsPage : IDisposable
     // L'unité par défaut se calcule une fois les références chargées (premier clic avant leur arrivée).
     private string DefaultAccountingUnitIdAfterLoad() => references is null ? "" : DefaultAccountingUnitId();
 
-    private Task EditC12Async(DocumentRow doc)
+    /// <summary>« Modifier » : par défaut un nouveau C12 avec un nouveau numéro remplace l'ancien (archivé).</summary>
+    private Task EditC12Async(DocumentRow doc) => OpenC12EditorAsync(doc, replace: true);
+
+    private Task OpenC12EditorAsync(DocumentRow doc, bool replace)
     {
         var snapshot = doc.Snapshot;
         var items = doc.Items;
@@ -459,8 +469,8 @@ public partial class DocumentsPage : IDisposable
         var form = new DocumentForm
         {
             Type = "C12",
-            Number = DocumentView.C12Number(doc.Number),
-            IssuedAt = doc.IssuedAt.ToString("yyyy-MM-dd"),
+            Number = replace ? "" : DocumentView.C12Number(doc.Number),
+            IssuedAt = replace ? DateTime.Today.ToString("yyyy-MM-dd") : doc.IssuedAt.ToString("yyyy-MM-dd"),
             Title = doc.Title ?? "",
             SourceUnitId = doc.SourceUnitId ?? "",
             TargetUnitId = doc.TargetUnitId ?? "",
@@ -478,7 +488,7 @@ public partial class DocumentsPage : IDisposable
         return OpenFormAsync(new DocumentFormSeed
         {
             Form = form,
-            EditingC12 = new EditingC12(doc.Id, doc.Number, equipmentIds, new Dictionary<string, decimal>(consumables)),
+            EditingC12 = new EditingC12(doc.Id, doc.Number, equipmentIds, new Dictionary<string, decimal>(consumables), replace),
         }, reloadReferences: true);
     }
 
@@ -547,10 +557,35 @@ public partial class DocumentsPage : IDisposable
             EquipmentReturnStates = snapshot.Map("equipment_return_states").ToDictionary(x => x.Key, x => x.Value),
             CloneFromDocumentId = doc.Id,
             EquipmentIds = doc.Items.Select(i => i.EquipmentId).Where(id => !string.IsNullOrEmpty(id)).Distinct().Cast<string>().ToList(),
+            EquipmentComponentsSelection = ComponentSelection(doc),
             ConsumableQuantities = consumables,
             Notes = doc.Notes ?? "",
         };
-        return OpenFormAsync(new DocumentFormSeed { Form = form, CloneNumber = doc.Number });
+        // Nouveau C12 indépendant : tout le contenu de l'ancien est repris et reste modifiable ; l'ancien ne change pas.
+        return OpenFormAsync(new DocumentFormSeed { Form = form, CloneNumber = doc.Number }, reloadReferences: true);
+    }
+
+    /// <summary>Composants des lots retenus dans un C12 (les autres étaient restés au magasin).</summary>
+    private static Dictionary<string, List<string>> ComponentSelection(DocumentRow doc)
+    {
+        var selection = new Dictionary<string, List<string>>();
+        foreach (var item in doc.Items.Where(i => !string.IsNullOrEmpty(i.EquipmentId) && !string.IsNullOrEmpty(i.ComponentId)))
+        {
+            if (!selection.TryGetValue(item.EquipmentId!, out var list)) selection[item.EquipmentId!] = list = [];
+            list.Add(item.ComponentId!);
+        }
+        return selection;
+    }
+
+    private static Dictionary<string, decimal> ConsumableQuantities(DocumentRow doc)
+    {
+        var quantities = new Dictionary<string, decimal>();
+        foreach (var item in doc.Items.Where(i => !string.IsNullOrEmpty(i.ConsumableId)))
+        {
+            quantities[item.ConsumableId!] = quantities.GetValueOrDefault(item.ConsumableId!)
+                + (item.QuantityDelivered is > 0 ? item.QuantityDelivered.Value : 1);
+        }
+        return quantities;
     }
 
     private Task CreateRestitutionFromC12Async(DocumentRow doc)
@@ -570,7 +605,11 @@ public partial class DocumentsPage : IDisposable
             MovementReason = isAr ? $"استرجاع العتاد المسلم بموجب سند C12 رقم {number}" : $"Réintégration du matériel distribué selon le C12 N° {number}",
             CloneFromDocumentId = doc.Id,
             EquipmentIds = doc.Items.Select(i => i.EquipmentId).Where(id => !string.IsNullOrEmpty(id)).Distinct().Cast<string>().ToList(),
-            // Les consommables ordinaires ne sont pas repris par défaut.
+            EquipmentComponentsSelection = ComponentSelection(doc),
+            EquipmentReturnStates = doc.Items.Select(i => i.EquipmentId).Where(id => !string.IsNullOrEmpty(id)).Distinct()
+                .ToDictionary(id => id!, _ => "Functional"),
+            // Tout le C12 est repris : matériel et consommables (dans la limite de la dotation restante).
+            ConsumableQuantities = ConsumableQuantities(doc),
             Notes = isAr ? $"استرجاع العتاد المسلم بموجب سند التوزيع C12 رقم {number}." : $"Réintégration du matériel affecté sous le C12 N° {number}.",
         };
         // Le matériel restitué est l'attribution courante : les références sont rechargées.
@@ -620,6 +659,9 @@ public partial class DocumentsPage : IDisposable
 
     private string UnitOption(UnitDto unit) =>
         (string.IsNullOrEmpty(unit.Code) ? "" : $"[{unit.Code}] ") + (isAr ? DocumentView.First(unit.NameAr, unit.Name) : DocumentView.First(unit.NameFr, unit.Name));
+
+    private static bool IsReplaced(DocumentRow doc) =>
+        doc.Status == "Cancelled" && (doc.Notes ?? "").Contains(DocumentEngine.ReplacedMark, StringComparison.Ordinal);
 
     private static bool IsRestitutionRow(DocumentRow doc) =>
         doc.MovementKind == "restitution" || doc.Snapshot["movement_kind"] == "restitution" || DocumentSnapshot.IsRestitutionTitle(doc.Title);

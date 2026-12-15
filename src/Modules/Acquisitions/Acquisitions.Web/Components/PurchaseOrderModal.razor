@@ -123,7 +123,6 @@
                         var line = lines[index];
                         var category = CategoryOf(line);
                         var fields = FieldsFor(category);
-                        var articles = Consumables.Where(a => string.IsNullOrEmpty(line.CategoryId) || a.CategoryId == line.CategoryId).ToList();
                         var categoryLabel = CategoryLabel(category);
                         <section @key="line.Key" class="rounded-2xl border-2 border-cyan-200 bg-cyan-50/20 p-4 space-y-3.5 transition shadow-2xs">
                             <div class="flex flex-wrap items-center justify-between gap-2 border-b border-cyan-100 pb-2.5">
@@ -155,13 +154,12 @@
                                 </div>
                                 <div>
                                     <span class="@AcqUi.LabelClass">@L.Tr("2. Article du catalogue / Nouvelle référence", "2. مادة من المخزون أو مادة جديدة")</span>
-                                    <select value="@line.ConsumableId" @onchange="e => SelectArticle(line, e.Value?.ToString())" class="@AcqUi.FieldClass" disabled="@(Order is not null)">
-                                        <option value="">@L.Tr("— Nouvel article dans cette catégorie —", "— مادة جديدة في هذا الصنف —")</option>
-                                        @foreach (var article in articles)
-                                        {
-                                            <option value="@article.Id">@article.Code — @article.Designation</option>
-                                        }
-                                    </select>
+                                    <SearchSelect Options="ArticleOptions(line.CategoryId)" Value="@line.ConsumableId" ValueChanged="v => SelectArticle(line, v)"
+                                                  Disabled="Order is not null" IsAr="L.IsAr"
+                                                  Placeholder="@L.Tr("— Nouvel article dans cette catégorie —", "— مادة جديدة في هذا الصنف —")"
+                                                  EmptyLabel="@L.Tr("— Nouvel article dans cette catégorie —", "— مادة جديدة في هذا الصنف —")"
+                                                  SearchPlaceholder="@L.Tr("Chercher par désignation ou code", "ابحث بالتسمية أو الرمز")"
+                                                  NoResultLabel="@L.Tr("Aucun article : laissez « Nouvel article »", "لا توجد مادة: اترك « مادة جديدة »")" />
                                 </div>
                             </div>
 
@@ -170,9 +168,14 @@
                                     <span class="@AcqUi.LabelClass">@L.Tr("Marque / Fabricant", "العلامة / المصنّع") *</span>
                                     <input value="@line.Brand" @onchange="e => ChangeBrand(line, e.Value?.ToString())" placeholder="@L.Tr("ex. HP, Canon, Kingston, Legrand...", "مثال: HP، Canon، Kingston...")" class="@AcqUi.FieldClass" />
                                 </div>
-                                <div class="sm:col-span-6">
+                                <div class="sm:col-span-4">
                                     <span class="@AcqUi.LabelClass">@L.Tr("Désignation complète de l’élément", "تسمية العنصر الكاملة") *</span>
                                     <input @bind="line.Designation" placeholder="@L.Tr("ex. Cartouche Toner HP LaserJet 05A Noir", "مثال: خرطوشة حبر HP LaserJet 05A أسود...")" class="@AcqUi.FieldClass" />
+                                </div>
+                                <div class="sm:col-span-2">
+                                    <span class="@AcqUi.LabelClass">@L.Tr("Référence fabricant", "مرجع المصنّع")</span>
+                                    <input dir="ltr" value="@line.Metadata.GetValueOrDefault(ConsumableReference.Key, "")" @onchange="e => ChangeMetadata(line, ConsumableReference.Key, e.Value?.ToString()?.Trim())"
+                                           placeholder="@L.Tr("ex. CF283A", "مثال: CF283A")" class="@AcqUi.FieldClass font-mono" />
                                 </div>
                                 <div class="sm:col-span-3">
                                     <span class="@AcqUi.LabelClass">@L.Tr("Unité de mesure", "وحدة القياس")</span>
@@ -187,15 +190,15 @@
 
                             @if (category is not null && fields.Count > 0)
                             {
-                                <div class="rounded-xl border border-cyan-200/80 bg-white/90 p-3.5 space-y-2">
+                                <div class="@($"rounded-xl border p-3.5 space-y-2 transition {(line.DetailsEnabled ? "border-cyan-200/80 bg-white/90" : "border-slate-200 bg-slate-50")}")">
                                     <div class="flex items-center justify-between">
-                                        <span class="text-xs font-black text-cyan-950 flex items-center gap-1.5">
-                                            <span class="inline-block h-2 w-2 rounded-full bg-cyan-600"></span>
-                                            @(L.Tr($"Détails et spécifications techniques ({categoryLabel})", $"الخصائص والمواصفات التقنية الخاصة بـ ({categoryLabel})"))
-                                        </span>
+                                        <label class="text-xs font-black text-cyan-950 flex items-center gap-2 cursor-pointer select-none">
+                                            <input type="checkbox" checked="@line.DetailsEnabled" @onchange="e => line.DetailsEnabled = e.Value is true" class="h-4 w-4 accent-cyan-700" />
+                                            @(L.Tr($"Ajouter des détails et spécifications techniques ({categoryLabel})", $"إضافة الخصائص والمواصفات التقنية الخاصة بـ ({categoryLabel})"))
+                                        </label>
                                         <span class="text-[10px] font-bold text-cyan-700 bg-cyan-50 border border-cyan-200 px-2 py-0.5 rounded-full">@fields.Count @L.Tr("champs selon la catégorie", "مواصفات حسب الصنف")</span>
                                     </div>
-                                    <div class="grid gap-2.5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
+                                    <div class="@($"grid gap-2.5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 {(line.DetailsEnabled ? "" : "opacity-50")}")">
                                         @foreach (var field in fields)
                                         {
                                             var fieldKey = field.Key;
@@ -210,8 +213,8 @@
                                                 </span>
                                                 <input type="@(field.Type == "number" ? "number" : field.Type == "date" ? "date" : "text")"
                                                        value="@line.Metadata.GetValueOrDefault(fieldKey, "")" @onchange="e => ChangeMetadata(line, fieldKey, e.Value?.ToString())"
-                                                       placeholder="@(L.IsAr ? "اختياري" : "Facultatif")"
-                                                       class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 outline-none focus:border-cyan-600 focus:ring-1 focus:ring-cyan-100" />
+                                                       placeholder="@(L.IsAr ? "اختياري" : "Facultatif")" disabled="@(!line.DetailsEnabled)"
+                                                       class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 outline-none focus:border-cyan-600 focus:ring-1 focus:ring-cyan-100 disabled:cursor-not-allowed disabled:bg-slate-100" />
                                             </label>
                                         }
                                     </div>

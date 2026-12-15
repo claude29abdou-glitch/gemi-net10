@@ -17,6 +17,12 @@ public sealed record CreateDocumentCommand(DocumentForm Form) : ICommand<Documen
 /// <summary>PUT action « edit_items » : articles, bénéficiaire, date ou numéro d'un C12 existant.</summary>
 public sealed record EditC12ItemsCommand(string Id, DocumentForm Form) : ICommand<DocumentActionResult>;
 
+/// <summary>
+/// Modification d'un C12 avec un NOUVEAU numéro : l'ancien C12 est annulé (son matériel et ses consommables reviennent
+/// où ils étaient) et reste dans l'archive avec la mention « Remplacé par … » ; un nouveau C12 est émis avec les articles saisis.
+/// </summary>
+public sealed record ReplaceC12Command(string Id, DocumentForm Form) : ICommand<DocumentActionResult>;
+
 /// <summary>PUT action « edit_standalone » : C11 ou C7 sans mouvement de stock.</summary>
 public sealed record EditStandaloneDocumentCommand(string Id, DocumentForm Form) : ICommand<DocumentActionResult>;
 
@@ -46,6 +52,7 @@ internal sealed class DocumentCommandHandlers(
     IEnumerable<ILinkedWorkflowDeleter> linkedDeleters)
     : ICommandHandler<CreateDocumentCommand, DocumentActionResult>,
       ICommandHandler<EditC12ItemsCommand, DocumentActionResult>,
+      ICommandHandler<ReplaceC12Command, DocumentActionResult>,
       ICommandHandler<EditStandaloneDocumentCommand, DocumentActionResult>,
       ICommandHandler<ReorderC12LinesCommand, DocumentActionResult>,
       ICommandHandler<ExecuteC12Command, DocumentActionResult>,
@@ -132,6 +139,61 @@ internal sealed class DocumentCommandHandlers(
             added = after.Where(item => !before.Contains(item)).ToList(),
         });
         return new DocumentActionResult($"{DocumentReads.FormatDocumentNumber(number)} modifié", doc.Id, number);
+    }
+
+    public async Task<DocumentActionResult> HandleAsync(ReplaceC12Command command, CancellationToken cancellationToken = default)
+    {
+        DemandDocuments("ليس لديك صلاحية تعديل السندات");
+        var doc = await LoadAsync(command.Id);
+        var form = command.Form.Copy();
+        if (doc.Type != "C12") throw new BusinessRuleException("Seuls les bons C12 peuvent être modifiés ici", 400);
+        if (doc.Status == "Cancelled") throw new BusinessRuleException("Un C12 annulé ne peut pas être modifié", 400);
+        if (await db.ExecuteScalarAsync<string>(
+                "SELECT id FROM maintenance_cases WHERE reintegration_document_id = @id LIMIT 1", new { id = doc.Id }) is not null)
+        {
+            throw new BusinessRuleException("Ce C12 a été généré par un dossier de maintenance : modifiez-le depuis la maintenance", 409);
+        }
+
+        var snapshot = await engine.GetSnapshotAsync(doc.Id);
+        var movementKind = form.MovementKind is "distribution" or "restitution" or "reassignment"
+            ? form.MovementKind
+            : snapshot["movement_kind"] is "restitution" or "reassignment" ? snapshot["movement_kind"]! : "distribution";
+        var issuedAt = DocumentEngine.Trim(form.IssuedAt) is { Length: > 0 } typed ? typed : DateTime.Now.ToString("yyyy-MM-dd");
+        if (!Regex.IsMatch(issuedAt, @"^\d{4}-\d{2}-\d{2}")) throw new BusinessRuleException("Date du C12 invalide", 400);
+
+        // Le nouveau numéro est réservé tant que l'ancien C12 occupe encore le sien : il ne peut donc pas être repris.
+        var consumablesOnly = form.EquipmentIds.Count == 0 && form.ConsumableQuantities.Values.Any(v => v > 0);
+        var year = int.Parse(issuedAt[..4], System.Globalization.CultureInfo.InvariantCulture);
+        var suggested = await engine.NextAnnualNumberAsync("C12", year, movementKind, consumablesOnly);
+        var newNumber = DocumentEngine.Trim(form.Number).Length > 0
+            ? await engine.NormalizeManualC12NumberAsync(form.Number, suggested, "")
+            : suggested;
+        if (DocumentEngine.ComparableC12Number(newNumber) == DocumentEngine.ComparableC12Number(doc.Number))
+        {
+            throw new BusinessRuleException("Le nouveau C12 doit avoir un numéro différent de l’ancien", 400);
+        }
+
+        if (doc.Status == "Executed") await engine.RevertExecutionAsync(doc);
+        var replacedLabel = DocumentReads.FormatDocumentNumber(newNumber);
+        await db.ExecuteAsync("""
+            UPDATE accounting_documents
+            SET cancelled_original_number = COALESCE(cancelled_original_number, number),
+                number = number || '_ANNULE_' || substr(id, -6),
+                status = 'Cancelled',
+                notes = CONCAT(COALESCE(notes, ''), @mark),
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = @id
+            """, new { id = doc.Id, mark = $" [{DocumentEngine.ReplacedMark}{replacedLabel} - استُبدل بالسند {replacedLabel}]" });
+
+        form.Type = "C12";
+        form.MovementKind = movementKind;
+        form.Number = newNumber;
+        form.IssuedAt = issuedAt[..10];
+        form.CloneFromDocumentId = doc.Id;
+        var newId = await engine.CreateCoreAsync(form, null);
+        await engine.AuditAsync("REPLACE_C12", doc.Id, new { old_number = doc.Number, new_number = newNumber, new_document_id = newId });
+        return new DocumentActionResult(
+            $"{replacedLabel} émis ; l’ancien {DocumentReads.FormatDocumentNumber(doc.Number)} est conservé dans l’archive (remplacé)", newId, newNumber);
     }
 
     /// <summary>Un C11 ou un C7 autonome n'a aucun mouvement de stock : son instantané imprimable est reconstruit sur place.</summary>
@@ -266,6 +328,10 @@ internal sealed class DocumentCommandHandlers(
         if (string.IsNullOrWhiteSpace(command.Id)) throw new BusinessRuleException("معرف السند مطلوب", 400);
         var doc = await LoadAsync(command.Id);
         if (doc.Status != "Cancelled") throw new BusinessRuleException("يمكن فقط الحذف التام للسندات التي تم إلغاؤها مسبقاً", 400);
+        if ((doc.Notes ?? "").Contains(DocumentEngine.ReplacedMark, StringComparison.Ordinal))
+        {
+            throw new BusinessRuleException("Ce C12 a été remplacé : il reste dans l’archive et ne peut pas être supprimé", 409);
+        }
         await engine.PurgeAsync(doc.Id);
         await engine.AuditAsync("DELETE_DOCUMENT", doc.Id, new
         {

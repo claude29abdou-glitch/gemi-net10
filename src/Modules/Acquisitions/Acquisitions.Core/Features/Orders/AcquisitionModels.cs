@@ -176,7 +176,8 @@ public sealed record AcquisitionsData(
 /// <summary>Référentiels de la page (GET /api/settings et /api/consumables).</summary>
 public sealed record AcquisitionReferences(
     IReadOnlyList<UnitDto> Units, IReadOnlyList<CategoryRef> Categories, IReadOnlyList<StorageLocationDto> Locations,
-    OrganizationProfileDto? Organization, IReadOnlyList<ConsumableCatalogItem> Consumables, IReadOnlyList<CategoryRef> ConsumableCategories);
+    OrganizationProfileDto? Organization, IReadOnlyList<ConsumableCatalogItem> Consumables, IReadOnlyList<CategoryRef> ConsumableCategories,
+    BrandModelCatalog? BrandModels = null);
 
 // ---------------------------------------------------------------------------- formulaires
 

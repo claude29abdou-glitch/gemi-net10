@@ -35,7 +35,7 @@ public sealed class EquipmentController(IDispatcher dispatcher) : Controller
         var isAr = lang == "ar";
         var (headers, rows) = EquipmentView.ExportRows(result.Items, isAr);
         var sheet = reform ? (isAr ? "قائمة الخروج من الخدمة" : "Reforme_Materiel") : (isAr ? "سجل الجرد C1" : "Registre_Inventaire_C1");
-        var file = $"{(reform ? "LOGECI-Reforme" : "LOGECI-Inventaire")}-{DateTime.Now:yyyy-MM-dd}.xlsx";
+        var file = $"{(reform ? "SIGMAT-Reforme" : "SIGMAT-Inventaire")}-{DateTime.Now:yyyy-MM-dd}.xlsx";
         return File(ExcelTable.Build(sheet, headers, rows), ExcelTable.XlsxMime, file);
     }
 

@@ -10,14 +10,25 @@
         <div class="sticky top-0 z-20 flex items-center justify-between gap-4 border-b border-slate-200 bg-white/95 px-6 py-3 backdrop-blur-xl">
             <div>
                 <div class="mb-1 flex items-center gap-2">
-                    <span class="rounded-full bg-teal-100 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-teal-800">@L.T("documents.c12Steps")</span>
+                    @if (form.Type == "C12")
+                    {
+                        <span class="rounded-full bg-teal-100 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-teal-800">@L.T("documents.c12Steps")</span>
+                    }
+                    else
+                    {
+                        <span class="rounded-full bg-teal-100 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-teal-800">@form.Type</span>
+                    }
                     @if (c12CategoryLabel.Length > 0)
                     {
                         <span class="rounded-full bg-amber-100 px-2.5 py-1 text-[10px] font-bold text-amber-800">@c12CategoryLabel</span>
                     }
                 </div>
                 <h3 class="text-lg font-black text-slate-900">
-                    @if (editingC12 is not null)
+                    @if (editingC12 is not null && newNumberMode)
+                    {
+                        @(isAr ? $"سند C12 جديد يحل محل السند رقم {DocumentView.C12Number(editingC12.Number)}" : $"Nouveau C12 remplaçant le C12 N° {DocumentView.C12Number(editingC12.Number)}")
+                    }
+                    else if (editingC12 is not null)
                     {
                         @(isAr ? $"تعديل سند C12 رقم {DocumentView.C12Number(editingC12.Number)}" : $"Modifier le C12 N° {DocumentView.C12Number(editingC12.Number)}")
                     }
@@ -65,6 +76,61 @@
             {
                 <div class="mb-4 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-xs font-semibold text-blue-800">
                     @L.T("documents.clonedHelp", new { number = Seed.CloneNumber ?? "" })
+                </div>
+            }
+            @if (form.Type == "C12" && editingC12 is null && sourceDistribution is null && form.CloneFromDocumentId.Length == 0)
+            {
+                <div class="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5">
+                    <span class="inline-flex items-center gap-2 text-xs font-bold text-slate-800">
+                        <Icon Name="Copy" Class="h-4 w-4 text-teal-700" />
+                        @(isAr ? "الانطلاق من سند C12 سابق (اختياري)" : "Partir d’un ancien C12 (optionnel)")
+                    </span>
+                    <div class="min-w-[18rem] flex-1">
+                        <SearchSelect Options="PastC12Options()" Value="" ValueChanged="UsePastC12Async" IsAr="isAr" AllowEmpty="false"
+                                      Placeholder="@(pastC12 is null ? (isAr ? "جاري التحميل…" : "Chargement…") : (isAr ? "اختر سند توزيع أو استرجاع" : "Choisir un C12 de distribution ou de réintégration"))"
+                                      SearchPlaceholder="@(isAr ? "رقم، شخص، رقم التسجيل…" : "Numéro, personne, matricule…")"
+                                      NoResultLabel="@(isAr ? "لا يوجد سند" : "Aucun C12")" />
+                    </div>
+                    <span class="text-[11px] text-slate-600">@(isAr ? "يُنسخ كل محتوى السند (العتاد بأرقامه التسلسلية أو بدونها والمستهلكات)، ويمكنك تغيير نوع الحركة والإضافة والحذف. يُسجَّل كسند جديد برقم جديد ولا يتغير القديم." : "Tout le contenu est repris (matériel avec ou sans S/N, consommables) ; changez le mouvement, ajoutez ou retirez librement. Il est enregistré comme un nouveau C12 ; l’ancien ne change pas.")</span>
+                </div>
+            }
+            @if (editingC12 is not null)
+            {
+                var oldNumber = DocumentView.C12Number(editingC12.Number);
+                <div class="mb-4 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-xs text-blue-900 space-y-2">
+                    <p class="font-bold">@(isAr ? "طريقة التعديل" : "Mode de modification")</p>
+                    <label class="flex items-start gap-2 cursor-pointer">
+                        <input type="radio" name="c12-edit-mode" checked="@newNumberMode" @onchange="() => SetNewNumberModeAsync(true)" class="mt-0.5" />
+                        <span>@(isAr
+                            ? $"إصدار سند C12 جديد برقم جديد: يُحفظ السند رقم {oldNumber} في الأرشيف (مُستبدل) ويُسلَّم العتاد بالسند الجديد."
+                            : $"Émettre un nouveau C12 avec un nouveau numéro : le C12 N° {oldNumber} est conservé dans l’archive (remplacé).")</span>
+                    </label>
+                    <label class="flex items-start gap-2 cursor-pointer">
+                        <input type="radio" name="c12-edit-mode" checked="@(!newNumberMode)" @onchange="() => SetNewNumberModeAsync(false)" class="mt-0.5" />
+                        <span>@(isAr ? $"تصحيح السند رقم {oldNumber} دون تغيير رقمه." : $"Corriger le C12 N° {oldNumber} sans changer son numéro.")</span>
+                    </label>
+                </div>
+            }
+            @if (reintegratedFromNumber is not null && form.MovementKind == "restitution")
+            {
+                <div class="mb-4 rounded-xl border border-teal-200 bg-teal-50 px-4 py-2.5 text-xs font-semibold text-teal-900">
+                    @(isAr
+                        ? $"محتوى السند C12 رقم {reintegratedFromNumber} مُدرج (عتاد ومستهلكات). يصدر سند استرجاع جديد برقم جديد؛ يمكنك الحذف أو الإضافة."
+                        : $"Contenu du C12 N° {reintegratedFromNumber} repris (matériel et consommables). Un nouveau C12 de réintégration est émis avec un nouveau numéro ; retirez ou ajoutez librement.")
+                </div>
+            }
+            @if (reassignedFromNumber is not null && form.MovementKind == "reassignment")
+            {
+                <div class="mb-4 rounded-xl border border-teal-200 bg-teal-50 px-4 py-2.5 text-xs font-semibold text-teal-900">
+                    @(isAr
+                        ? $"عتاد السند C12 رقم {reassignedFromNumber} مُدرج. اختر المستفيد الجديد من نفس الهيئة: يصدر سند C12 جديد برقم جديد ويبقى القديم في الأرشيف."
+                        : $"Matériel du C12 N° {reassignedFromNumber} repris. Choisissez le nouveau bénéficiaire dans la même structure : un nouveau C12 est émis avec un nouveau numéro, l’ancien reste dans l’archive.")
+                </div>
+            }
+            @if (clonedDroppedEquipment > 0)
+            {
+                <div class="mb-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs font-semibold text-amber-900">
+                    @(isAr ? $"{clonedDroppedEquipment} عتاد بدون رقم تسلسلي لم يعد متوفراً في المخزن ولم يُدرج." : $"{clonedDroppedEquipment} matériel(s) sans S/N ne sont plus disponibles en magasin : ils n’ont pas été repris.")
                 </div>
             }
             <form @onsubmit="SubmitAsync" class="@($"grid grid-cols-1 gap-x-4 gap-y-3 md:grid-cols-2 {(form.Type == "C12" ? "xl:grid-cols-4 xl:grid-flow-row-dense" : "")}")">
@@ -170,7 +236,9 @@
                     <button type="submit" disabled="@SubmitDisabled" class="px-5 py-2 bg-teal-700 hover:bg-teal-800 text-white rounded-xl text-sm font-bold disabled:opacity-60">
                         @(submitting
                             ? L.T("common.saving")
-                            : editingC12 is not null
+                            : editingC12 is not null && newNumberMode
+                                ? (isAr ? "إصدار السند الجديد" : "Émettre le nouveau C12")
+                                : editingC12 is not null
                                 ? (isAr ? "حفظ التعديلات" : "Enregistrer les modifications")
                                 : L.T("documents.createAndApprove"))
                     </button>
@@ -334,9 +402,9 @@
                     <select value="@form.SourcePersonnelId" @onchange="OnSourcePersonChanged"
                             class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-900">
                         <option value="">@L.T("documents.selectCurrentHolder")</option>
-                        @foreach (var person in ActivePersonnel)
+                        @foreach (var person in ActivePersonnel.OrderByDescending(p => HeldCount(p.Id) > 0))
                         {
-                            <option value="@person.Id">@PersonLabel(person)</option>
+                            <option value="@person.Id">@HolderLabel(person)</option>
                         }
                     </select>
                 </div>
@@ -348,13 +416,109 @@
                 <select value="@form.PersonnelId" @onchange="OnPersonChanged"
                         class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-900">
                     <option value="">@L.T("documents.selectPerson")</option>
-                    @foreach (var person in EligiblePersonnel)
+                    @foreach (var person in form.MovementKind == "restitution" ? EligiblePersonnel.OrderByDescending(p => HeldCount(p.Id) > 0) : EligiblePersonnel)
                     {
-                        <option value="@person.Id">@PersonLabel(person)</option>
+                        <option value="@person.Id">@(form.MovementKind == "restitution" ? HolderLabel(person) : PersonLabel(person))</option>
                     }
                 </select>
                 <p class="text-[11px] text-slate-600 mt-1">@L.T("documents.personFilterHelp")</p>
             </div>
+            @if (form.MovementKind == "reassignment" && form.SourcePersonnelId.Length > 0)
+            {
+                var personDocs = SourcePersonC12();
+                <div class="sm:col-span-2 rounded-xl border border-slate-200 bg-white p-3">
+                    <p class="mb-2 text-xs font-bold text-slate-800">
+                        @(isAr ? "سندات C12 الخاصة بالحائز الحالي" : "C12 du détenteur actuel") (@personDocs.Count)
+                    </p>
+                    @if (pastC12 is null)
+                    {
+                        <p class="text-[11px] text-slate-600">@(isAr ? "جاري التحميل…" : "Chargement…")</p>
+                    }
+                    else if (personDocs.Count == 0)
+                    {
+                        <p class="text-[11px] text-slate-600">@(isAr ? "لا يوجد سند C12 لهذا الشخص." : "Aucun C12 pour cette personne.")</p>
+                    }
+                    else
+                    {
+                        <ul class="max-h-40 divide-y divide-slate-100 overflow-y-auto">
+                            @foreach (var doc in personDocs)
+                            {
+                                <li class="flex items-center justify-between gap-2 py-1.5 text-xs">
+                                    <span class="min-w-0 truncate">
+                                        <b class="font-mono">@doc.DisplayNumber</b>
+                                        <span class="text-slate-600"> · @doc.IssuedAt.ToString("dd/MM/yyyy") · @C12KindLabel(doc) · @doc.Items.Count(i => !string.IsNullOrEmpty(i.EquipmentId)) @(isAr ? "عتاد" : "matériel(s)")</span>
+                                    </span>
+                                    <span class="flex shrink-0 gap-1">
+                                        <button type="button" @onclick="() => ReassignFromC12Async(doc)"
+                                                class="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2 py-1 font-bold text-amber-900 hover:bg-amber-100"
+                                                title="@(isAr ? "إدراج عتاد هذا السند في إعادة التخصيص" : "Reprendre le matériel de ce C12 dans la réaffectation")">
+                                            <Icon Name="RotateCcw" Class="h-3.5 w-3.5" /><span>@(isAr ? "إعادة تخصيص" : "Réaffecter")</span>
+                                        </button>
+                                        <button type="button" @onclick="() => OnPreviewC12.InvokeAsync(doc)"
+                                                class="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 px-2 py-1 font-bold text-teal-800 hover:bg-teal-100"
+                                                title="@(isAr ? "معاينة السند" : "Voir le C12")">
+                                            <Icon Name="Eye" Class="h-3.5 w-3.5" /><span>@(isAr ? "معاينة" : "Voir")</span>
+                                        </button>
+                                        <button type="button" @onclick="() => OnEditC12.InvokeAsync(doc)"
+                                                class="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2 py-1 font-bold text-slate-800 hover:bg-slate-100"
+                                                title="@(isAr ? "تعديل هذا السند (تُغلق الاستمارة الحالية)" : "Modifier ce C12 (ferme le formulaire en cours)")">
+                                            <Icon Name="Edit3" Class="h-3.5 w-3.5" /><span>@(isAr ? "تعديل" : "Modifier")</span>
+                                        </button>
+                                    </span>
+                                </li>
+                            }
+                        </ul>
+                    }
+                </div>
+            }
+            @if (form.MovementKind == "restitution" && form.PersonnelId.Length > 0)
+            {
+                var personDocs = PersonDistributionC12();
+                <div class="sm:col-span-2 rounded-xl border border-slate-200 bg-white p-3">
+                    <p class="mb-2 text-xs font-bold text-slate-800">
+                        @(isAr ? "سندات C12 التوزيع الخاصة بهذا الشخص" : "C12 de distribution de cette personne") (@personDocs.Count)
+                    </p>
+                    @if (pastC12 is null)
+                    {
+                        <p class="text-[11px] text-slate-600">@(isAr ? "جاري التحميل…" : "Chargement…")</p>
+                    }
+                    else if (personDocs.Count == 0)
+                    {
+                        <p class="text-[11px] text-slate-600">@(isAr ? "لا يوجد سند C12 لهذا الشخص." : "Aucun C12 pour cette personne.")</p>
+                    }
+                    else
+                    {
+                        <ul class="max-h-40 divide-y divide-slate-100 overflow-y-auto">
+                            @foreach (var doc in personDocs)
+                            {
+                                <li class="flex items-center justify-between gap-2 py-1.5 text-xs">
+                                    <span class="min-w-0 truncate">
+                                        <b class="font-mono">@doc.DisplayNumber</b>
+                                        <span class="text-slate-600"> · @doc.IssuedAt.ToString("dd/MM/yyyy") · @C12KindLabel(doc) · @doc.Items.Count(i => !string.IsNullOrEmpty(i.EquipmentId)) @(isAr ? "عتاد" : "matériel(s)")</span>
+                                    </span>
+                                    <span class="flex shrink-0 gap-1">
+                                        <button type="button" @onclick="() => ReintegrateFromC12Async(doc)"
+                                                class="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2 py-1 font-bold text-amber-900 hover:bg-amber-100"
+                                                title="@(isAr ? "إدراج كل عتاد ومستهلكات هذا السند في سند الاسترجاع" : "Reprendre tout le matériel et les consommables de ce C12 dans la réintégration")">
+                                            <Icon Name="RotateCcw" Class="h-3.5 w-3.5" /><span>@(isAr ? "استرجاع" : "Réintégrer")</span>
+                                        </button>
+                                        <button type="button" @onclick="() => OnPreviewC12.InvokeAsync(doc)"
+                                                class="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 px-2 py-1 font-bold text-teal-800 hover:bg-teal-100"
+                                                title="@(isAr ? "معاينة السند" : "Voir le C12")">
+                                            <Icon Name="Eye" Class="h-3.5 w-3.5" /><span>@(isAr ? "معاينة" : "Voir")</span>
+                                        </button>
+                                        <button type="button" @onclick="() => OnEditC12.InvokeAsync(doc)"
+                                                class="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2 py-1 font-bold text-slate-800 hover:bg-slate-100"
+                                                title="@(isAr ? "تعديل هذا السند (تُغلق الاستمارة الحالية)" : "Modifier ce C12 (ferme le formulaire en cours)")">
+                                            <Icon Name="Edit3" Class="h-3.5 w-3.5" /><span>@(isAr ? "تعديل" : "Modifier")</span>
+                                        </button>
+                                    </span>
+                                </li>
+                            }
+                        </ul>
+                    }
+                </div>
+            }
             <div class="@(form.MovementKind == "reassignment" ? "" : "sm:col-span-2")">
                 <label class="block text-xs font-bold text-slate-700 mb-1">@L.T("documents.movementReason")</label>
                 <input @bind="form.MovementReason" placeholder="@L.T("documents.movementReasonPlaceholder")"
@@ -417,57 +581,58 @@
             }
             else
             {
-                <div class="space-y-4">
-                    @if (selectedEquipment.Count > 0)
-                    {
-                        <div class="space-y-2">
-                            <div class="flex items-center justify-between text-xs font-black text-slate-700 px-1">
-                                <span class="flex items-center gap-1.5">
-                                    <Icon Name="Monitor" Class="h-3.5 w-3.5 text-teal-700" />
-                                    @L.T("documents.selectedEquipment") (@selectedEquipment.Count):
-                                </span>
-                            </div>
-                            <div class="space-y-2.5">
+                <div class="overflow-x-auto rounded-xl border border-slate-200">
+                    <table class="c12-basket-table w-full text-xs">
+                        <thead>
+                            <tr class="bg-slate-100 text-slate-800">
+                                <th class="w-10 px-2 py-2 text-center">@(isAr ? "رقم" : "N°")</th>
+                                <th class="px-2 py-2 text-start">@(isAr ? "التعيين" : "Désignation")</th>
+                                <th class="w-36 px-2 py-2 text-start">@(isAr ? "الرقم التسلسلي" : "S/N")</th>
+                                <th class="w-28 px-2 py-2 text-center">@(isAr ? "الكمية" : "Quantité")</th>
+                                <th class="w-40 px-2 py-2 text-center">@(isAr ? "العمليات" : "Opérations")</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @if (selectedEquipment.Count > 0)
+                            {
+                                <tr class="bg-teal-50/70"><td colspan="5" class="px-2 py-1 text-[11px] font-black text-teal-900">
+                                    <span class="inline-flex items-center gap-1.5"><Icon Name="Monitor" Class="h-3.5 w-3.5" /> @L.T("documents.selectedEquipment") (@selectedEquipment.Count)</span>
+                                </td></tr>
                                 @for (var i = 0; i < selectedEquipment.Count; i++)
                                 {
                                     var index = i;
                                     var item = selectedEquipment[index];
                                     @BasketEquipment(item, index)
                                 }
-                            </div>
-                        </div>
-                    }
-                    @if (selectedConsumables.Count > 0)
-                    {
-                        <div class="space-y-2 pt-2 border-t border-slate-100">
-                            <div class="flex items-center justify-between text-xs font-black text-slate-700 px-1">
-                                <span class="flex items-center gap-1.5">
-                                    <Icon Name="Package" Class="h-3.5 w-3.5 text-teal-700" />
-                                    @L.T("documents.selectedConsumables") (@selectedConsumables.Count):
-                                </span>
-                            </div>
-                            <div class="grid grid-cols-1 2xl:grid-cols-2 gap-2">
+                            }
+                            @if (selectedConsumables.Count > 0)
+                            {
+                                <tr class="bg-teal-50/70"><td colspan="5" class="px-2 py-1 text-[11px] font-black text-teal-900">
+                                    <span class="inline-flex items-center gap-1.5"><Icon Name="Package" Class="h-3.5 w-3.5" /> @L.T("documents.selectedConsumables") (@selectedConsumables.Count)</span>
+                                </td></tr>
+                                var line = selectedEquipment.Count;
                                 @foreach (var (item, quantity) in selectedConsumables)
                                 {
+                                    line++;
+                                    var lineNumber = line;
                                     var max = ConsumableMaxQuantity(item);
                                     var brandModel = DocumentView.ConsumableBrandModel(item.MetadataJson);
                                     var consumableId = item.Id;
-                                    <div @key="consumableId" class="px-3 py-2 rounded-xl bg-white border border-slate-200 hover:border-teal-300 flex items-center justify-between gap-3">
-                                        <div class="min-w-0">
-                                            <span class="block text-sm font-black text-slate-900 truncate">@item.Designation</span>
-                                            @if (brandModel.Length > 0)
-                                            {
-                                                <span class="mt-0.5 inline-flex items-center gap-1 rounded-md border border-teal-200 bg-teal-50 px-2 py-0.5 text-[11px] font-bold text-teal-900">
-                                                    <span class="text-teal-600 text-[10px]">@(isAr ? "العلامة / الطراز" : "Marque / Modèle")</span>
-                                                    <span dir="ltr">@brandModel</span>
-                                                </span>
-                                            }
-                                            <span class="block text-[10px] text-slate-500 font-mono mt-0.5">
-                                                @(form.MovementKind == "restitution" ? L.T("documents.remainingAllocation") : L.T("documents.availableStock")): @DocumentView.Num(max) @item.UnitOfMeasure
+                                    <tr @key="consumableId" class="border-t border-slate-200 align-top hover:bg-teal-50/40">
+                                        <td class="px-2 py-2 text-center font-mono font-black text-teal-900">@lineNumber</td>
+                                        <td class="px-2 py-2">
+                                            <span class="block text-sm font-black text-slate-900">@item.Designation</span>
+                                            <span class="block text-[11px] text-slate-500 mt-0.5">
+                                                @if (brandModel.Length > 0)
+                                                {
+                                                    <span dir="ltr">@brandModel</span><span> · </span>
+                                                }
+                                                @(UsesHolderConsumables ? L.T("documents.remainingAllocation") : L.T("documents.availableStock")) : @DocumentView.Num(max) @item.UnitOfMeasure
                                             </span>
-                                        </div>
-                                        <div class="flex items-center gap-2 shrink-0">
-                                            <div class="flex items-center border border-slate-300 rounded-lg overflow-hidden bg-white">
+                                        </td>
+                                        <td class="px-2 py-2 font-mono text-slate-400">—</td>
+                                        <td class="px-2 py-2">
+                                            <div class="mx-auto flex w-fit items-center border border-slate-300 rounded-lg overflow-hidden bg-white">
                                                 <button type="button" @onclick="() => { if (quantity <= 1) RemoveConsumable(consumableId); else SetConsumableQuantity(consumableId, quantity - 1); }"
                                                         class="px-2 py-1 text-slate-600 hover:bg-slate-100 text-xs font-bold" title="إنقاص">-</button>
                                                 <input type="number" min="1" max="@DocumentView.Num(max)" value="@DocumentView.Num(quantity)"
@@ -476,16 +641,19 @@
                                                 <button type="button" @onclick="() => { if (quantity < max) SetConsumableQuantity(consumableId, quantity + 1); }"
                                                         class="px-2 py-1 text-slate-600 hover:bg-slate-100 text-xs font-bold" title="زيادة">+</button>
                                             </div>
+                                        </td>
+                                        <td class="px-2 py-2 text-center">
                                             <button type="button" @onclick="() => RemoveConsumable(consumableId)"
-                                                    class="p-1.5 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition-colors" title="@L.T("documents.removeFromDocument")">
+                                                    class="p-1.5 rounded-lg border border-rose-300 text-rose-700 hover:bg-rose-600 hover:text-white transition-colors"
+                                                    title="@L.T("documents.removeFromDocument")" aria-label="@($"{L.T("documents.removeFromDocument")} : {item.Designation}")">
                                                 <Icon Name="Trash2" Class="h-4 w-4" />
                                             </button>
-                                        </div>
-                                    </div>
+                                        </td>
+                                    </tr>
                                 }
-                            </div>
-                        </div>
-                    }
+                            }
+                        </tbody>
+                    </table>
                 </div>
             }
         </div>
@@ -497,20 +665,29 @@
         var selectedIds = SelectedComponents(item);
         var isPartial = comps.Count > 0 && selectedIds.Count < comps.Count;
         var expanded = expandedBasketLots.GetValueOrDefault(item.Id);
-        <div @key="item.Id" class="@($"px-3 py-2 rounded-xl bg-white border transition-all {(isPartial ? "border-amber-300 ring-1 ring-amber-100" : "border-slate-200 hover:border-teal-300")} space-y-2")">
-            <div class="flex items-center justify-between gap-3">
-                <div class="flex items-start gap-2.5 min-w-0">
-                    <span class="mt-0.5 h-5 min-w-6 px-1 rounded bg-teal-100 text-teal-900 font-mono font-black text-[11px] flex items-center justify-center shrink-0">@(index + 1)</span>
-                    <div class="min-w-0" title="@EquipmentPlace(item)">
-                        <div class="flex items-center gap-2 flex-wrap">
-                            <span class="font-black text-sm text-slate-900 truncate">@item.Designation</span>
-                            @if (!string.IsNullOrEmpty(item.CategoryName))
-                            {
-                                <span class="text-[10px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-bold border border-slate-200">@CategoryLabel(item)</span>
-                            }
+        var unavailable = UnavailableEquipmentIds();
+        <tr @key="item.Id" class="@($"border-t border-slate-200 align-top {(unavailable.Contains(item.Id) ? "bg-rose-50/70" : isPartial ? "bg-amber-50/60" : "hover:bg-teal-50/40")}")">
+            <td class="px-2 py-2 text-center font-mono font-black text-teal-900">@(index + 1)</td>
+            <td class="px-2 py-2">
+                <div class="min-w-0" title="@EquipmentPlace(item)">
+                    <span class="block font-black text-sm text-slate-900">@item.Designation</span>
+                    @{ var details = DocumentView.Join(" · ", CategoryLabel(item), DocumentView.Join(" ", item.Brand, item.Model), item.InventoryNumber); }
+                    @if (!string.IsNullOrEmpty(details))
+                    {
+                        <span class="block text-[11px] text-slate-500 mt-0.5" dir="auto">@details</span>
+                    }
+                    @if (unavailable.Contains(item.Id))
+                    {
+                        <span class="mt-1 inline-flex items-center gap-1 rounded-md border border-rose-300 bg-rose-50 px-2 py-0.5 text-[11px] font-bold text-rose-800">
+                            <Icon Name="AlertTriangle" Class="h-3 w-3 shrink-0" />@UnavailableReason(item)
+                        </span>
+                    }
+                    @if (item.IsIncompleteLot || comps.Count > 0 || !string.IsNullOrEmpty(item.ParentLotNumber))
+                    {
+                        <div class="flex items-center gap-1.5 flex-wrap mt-1">
                             @if (item.IsIncompleteLot)
                             {
-                                <span class="text-[10px] px-2 py-0.5 rounded-full font-black bg-amber-100 text-amber-950 border border-amber-300 flex items-center gap-1 shadow-2xs" title="@LotTooltip(item)">
+                                <span class="text-[10px] px-2 py-0.5 rounded-full font-black bg-amber-100 text-amber-950 border border-amber-300 flex items-center gap-1" title="@LotTooltip(item)">
                                     <Icon Name="AlertTriangle" Class="h-3 w-3 text-amber-700 shrink-0" />
                                     <span>@(isAr ? $"Lot منقوص ({item.LotActiveCount}/{item.LotTotalCount})" : $"Lot incomplet ({item.LotActiveCount}/{item.LotTotalCount})")</span>
                                 </span>
@@ -533,20 +710,13 @@
                                 </span>
                             }
                         </div>
-                        <div class="flex items-center gap-2 text-xs mt-1 flex-wrap">
-                            <span class="inline-flex items-center gap-1 rounded-md bg-slate-900 px-2 py-0.5 font-mono font-bold text-white" dir="ltr">
-                                <span class="text-slate-400 font-sans text-[10px]">S/N</span>
-                                @(DocumentView.First(item.SerialNumber) ?? (isAr ? "غير متوفر" : "Non disponible"))
-                            </span>
-                            <span class="inline-flex items-center gap-1 rounded-md border border-teal-200 bg-teal-50 px-2 py-0.5 font-bold text-teal-900">
-                                <span class="text-teal-600 text-[10px]">@(isAr ? "العلامة / الطراز" : "Marque / Modèle")</span>
-                                <span dir="ltr">@(DocumentView.First(DocumentView.Join(" · ", item.Brand, item.Model)) ?? "—")</span>
-                            </span>
-                        </div>
-                    </div>
+                    }
                 </div>
-
-                <div class="flex items-center gap-2 shrink-0">
+            </td>
+            <td class="px-2 py-2 font-mono font-bold text-slate-900" dir="ltr">@(DocumentView.First(item.SerialNumber) ?? "—")</td>
+            <td class="px-2 py-2 text-center font-mono font-black text-slate-900">1</td>
+            <td class="px-2 py-2">
+                <div class="flex items-center justify-center gap-1.5 flex-wrap">
                     @if (form.MovementKind == "restitution")
                     {
                         <div class="w-36">
@@ -566,8 +736,13 @@
                         <Icon Name="Trash2" Class="h-4 w-4" />
                     </button>
                 </div>
-            </div>
-
+            </td>
+        </tr>
+        @if (comps.Count > 0 && expanded)
+        {
+            <tr @key="@($"{item.Id}-components")" class="bg-slate-50/60">
+                <td></td>
+                <td colspan="4" class="px-2 pb-3">
             @* Détail et modification des composants du lot (repliés par défaut). *@
             @if (comps.Count > 0 && expanded)
             {
@@ -685,7 +860,9 @@
                     </div>
                 </div>
             }
-        </div>
+                </td>
+            </tr>
+        }
     };
 
     private RenderFragment Picker() => __builder =>
@@ -702,7 +879,7 @@
                             <span class="@($"rounded-full px-1.5 py-0.2 text-[10px] font-mono {(activeTab == "equipment" ? "bg-white/25 text-white" : "bg-slate-300 text-slate-900")}")">@UnselectedEligibleEquipment().Count</span>
                         </button>
                     }
-                    @if (form.MovementKind is not ("reassignment" or "restitution") && c12Scope != "equipment")
+                    @if (c12Scope != "equipment")
                     {
                         <button type="button" @onclick='() => activeTab = "consumables"'
                                 class="@($"px-3.5 py-1.5 rounded-xl text-xs font-black transition-all flex items-center gap-1.5 {(activeTab == "consumables" ? "bg-teal-700 text-white shadow-xs" : "bg-slate-100 text-slate-800 hover:bg-slate-200")}")">
@@ -736,6 +913,25 @@
                                     ? L.T("documents.selectPersonFirst")
                                     : (isAr ? "لا يوجد عتاد متاح يطابق البحث أو تم اختيار كل العتاد المتاح" : "Aucun matériel disponible ou tout le matériel est déjà sélectionné"))
                             </p>
+                            @if (eqSearch.Trim().Length == 0 && UnselectedEligibleEquipment().Count == 0)
+                            {
+                                var otherUnits = OtherUnitsWithStock();
+                                @if (otherUnits.Count > 0)
+                                {
+                                    <div class="mx-4 mb-4 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 space-y-2">
+                                        <p class="font-bold">@(isAr ? "العتاد المتاح في المخزن مسجل في وحدة محاسبية أخرى:" : "Le matériel disponible en magasin est inscrit dans une autre unité comptable :")</p>
+                                        <div class="flex flex-wrap gap-2">
+                                            @foreach (var other in otherUnits)
+                                            {
+                                                <button type="button" class="rounded-lg border border-amber-400 bg-white px-2.5 py-1 font-bold hover:bg-amber-100"
+                                                        @onclick="() => form.SourceUnitId = other.Id">
+                                                    @(isAr ? $"اختيار {other.Label} ({other.Count})" : $"Choisir {other.Label} ({other.Count})")
+                                                </button>
+                                            }
+                                        </div>
+                                    </div>
+                                }
+                            }
                         }
                         else
                         {
@@ -787,9 +983,9 @@
                                     </div>
                                     <div class="shrink-0">
                                         <button type="button" @onclick="() => AddEquipment(item.Id)" @onclick:stopPropagation="true"
-                                                class="px-3 py-1.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold transition-all shadow-2xs flex items-center gap-1">
-                                            <Icon Name="Plus" Class="h-3.5 w-3.5" />
-                                            <span>@L.T("documents.addToDocument")</span>
+                                                title="@L.T("documents.addToDocument")" aria-label="@L.T("documents.addToDocument")"
+                                                class="h-8 w-8 rounded-lg bg-teal-700 hover:bg-teal-800 text-white transition-all shadow-2xs flex items-center justify-center">
+                                            <Icon Name="Plus" Class="h-4 w-4" />
                                         </button>
                                     </div>
                                 </div>
@@ -799,7 +995,7 @@
                 </div>
             }
 
-            @if (activeTab == "consumables" && form.MovementKind is not ("reassignment" or "restitution") && c12Scope != "equipment")
+            @if (activeTab == "consumables" && c12Scope != "equipment")
             {
                 var filtered = FilteredEligibleConsumables();
                 <div class="space-y-2.5">
@@ -825,9 +1021,8 @@
                                 <div @key="item.Id" class="px-3 py-2 flex items-center justify-between gap-3 hover:bg-slate-50">
                                     <div class="min-w-0 flex-1">
                                         <span class="block text-sm font-bold text-slate-900 truncate">@item.Designation</span>
-                                        <span class="block font-mono text-[11px] text-slate-500" dir="ltr">@item.Code</span>
                                         <span class="block text-[11px] text-slate-600 mt-0.5">
-                                            @(form.MovementKind == "restitution" ? L.T("documents.remainingAllocation") : L.T("documents.availableStock")): @DocumentView.Num(max) @UnitOfMeasure(item)
+                                            @(UsesHolderConsumables ? L.T("documents.remainingAllocation") : L.T("documents.availableStock")): @DocumentView.Num(max) @UnitOfMeasure(item)
                                         </span>
                                     </div>
                                     <div class="shrink-0">
@@ -845,9 +1040,9 @@
                                         else
                                         {
                                             <button type="button" @onclick="() => AddConsumable(item.Id)"
-                                                    class="px-3 py-1.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold transition-all shadow-2xs flex items-center gap-1">
-                                                <Icon Name="Plus" Class="h-3.5 w-3.5" />
-                                                <span>@L.T("documents.addToDocument")</span>
+                                                    title="@L.T("documents.addToDocument")" aria-label="@L.T("documents.addToDocument")"
+                                                    class="h-8 w-8 rounded-lg bg-teal-700 hover:bg-teal-800 text-white transition-all shadow-2xs flex items-center justify-center">
+                                                <Icon Name="Plus" Class="h-4 w-4" />
                                             </button>
                                         }
                                     </div>

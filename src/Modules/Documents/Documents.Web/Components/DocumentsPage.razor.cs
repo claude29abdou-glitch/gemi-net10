@@ -560,7 +560,8 @@ public partial class DocumentsPage : IDisposable
             ConsumableQuantities = consumables,
             Notes = doc.Notes ?? "",
         };
-        return OpenFormAsync(new DocumentFormSeed { Form = form, CloneNumber = doc.Number });
+        // Nouveau C12 indépendant : l'ancien n'est pas modifié ; le matériel est revu à l'ouverture (sans S/N seulement).
+        return OpenFormAsync(new DocumentFormSeed { Form = form, CloneNumber = doc.Number }, reloadReferences: true);
     }
 
     private Task CreateRestitutionFromC12Async(DocumentRow doc)

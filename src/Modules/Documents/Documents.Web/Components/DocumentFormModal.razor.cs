@@ -48,6 +48,7 @@ public partial class DocumentFormModal
     private IReadOnlyList<DocumentRow>? pastC12;
     private bool pastC12Loading;
     private int clonedDroppedEquipment;
+    private int clonedSerialEquipment;
     /// <summary>Modification d'un C12 : nouveau numéro (ancien C12 archivé) ou correction sous le même numéro.</summary>
     private bool newNumberMode;
     private string? reassignedFromNumber;
@@ -129,17 +130,50 @@ public partial class DocumentFormModal
         }
     }
 
-    /// <summary>Copie d'un ancien C12 : le matériel qui n'est plus disponible pour ce mouvement est retiré du panier.</summary>
+    /// <summary>
+    /// Copie d'un ancien C12 (gain de temps) : seul le matériel sans S/N est repris. Un article déjà sorti est
+    /// remplacé par un article identique (désignation, catégorie, marque, modèle, sans S/N) encore disponible.
+    /// Le matériel avec S/N est unique : il n'est pas repris, l'utilisateur ajoute d'autre matériel du magasin.
+    /// Les consommables sont repris dans la limite du stock.
+    /// </summary>
     private void PruneClonedEquipment()
     {
         if (form.CloneFromDocumentId.Length == 0 || sourceDistribution is not null || editingC12 is not null) return;
-        var eligible = EligibleEquipment().Select(e => e.Id).ToHashSet();
-        var kept = form.EquipmentIds.Where(eligible.Contains).ToList();
-        clonedDroppedEquipment = form.EquipmentIds.Count - kept.Count;
+        var byId = References.Equipment.ToDictionary(e => e.Id);
+        var eligible = EligibleEquipment();
+        var eligibleIds = eligible.Select(e => e.Id).ToHashSet();
+        var kept = new List<string>();
+        clonedSerialEquipment = 0;
+        clonedDroppedEquipment = 0;
+        foreach (var id in form.EquipmentIds)
+        {
+            var original = byId.GetValueOrDefault(id);
+            if (original is not null && !string.IsNullOrWhiteSpace(original.SerialNumber)) { clonedSerialEquipment++; continue; }
+            if (eligibleIds.Contains(id) && !kept.Contains(id)) { kept.Add(id); continue; }
+            var twin = original is null ? null : eligible.FirstOrDefault(e => !kept.Contains(e.Id) && !form.EquipmentIds.Contains(e.Id)
+                && string.IsNullOrWhiteSpace(e.SerialNumber) && SameArticle(e, original));
+            if (twin is not null) kept.Add(twin.Id);
+            else clonedDroppedEquipment++;
+        }
         form.EquipmentIds = kept;
-        foreach (var id in form.EquipmentComponentsSelection.Keys.Where(k => !eligible.Contains(k)).ToList())
-            form.EquipmentComponentsSelection.Remove(id);
+        form.EquipmentComponentsSelection.Clear();
+        form.EquipmentComponentsCustomizations.Clear();
+        if (form.MovementKind != "restitution")
+        {
+            foreach (var (consumableId, quantity) in form.ConsumableQuantities.ToList())
+            {
+                var max = ConsumableMaxQuantity(References.Consumables.FirstOrDefault(c => c.Id == consumableId));
+                if (max <= 0) form.ConsumableQuantities.Remove(consumableId);
+                else if (quantity > max) form.ConsumableQuantities[consumableId] = max;
+            }
+        }
     }
+
+    private static bool SameArticle(C12CandidateEquipment a, C12CandidateEquipment b) =>
+        string.Equals(a.Designation?.Trim(), b.Designation?.Trim(), StringComparison.OrdinalIgnoreCase)
+        && a.CategoryId == b.CategoryId
+        && string.Equals(a.Brand?.Trim() ?? "", b.Brand?.Trim() ?? "", StringComparison.OrdinalIgnoreCase)
+        && string.Equals(a.Model?.Trim() ?? "", b.Model?.Trim() ?? "", StringComparison.OrdinalIgnoreCase);
 
     private string C12KindLabel(DocumentRow doc) => doc.IsRestitution
         ? (isAr ? "استرجاع" : "Réintégration")

@@ -260,7 +260,7 @@ internal sealed class GetConsumablesPageHandler(IDbSession db, ICurrentUser user
               u.name AS organizational_unit_name,
               u.name_fr AS organizational_unit_name_fr,
               CASE
-                WHEN m.movement_type = 'DISTRIBUTION' THEN 'موزع'
+                WHEN m.movement_type IN ('DISTRIBUTION', 'REASSIGNMENT_IN', 'REASSIGNMENT_OUT') THEN 'موزع'
                 WHEN w.id = 'wh-main-01' OR w.name = 'المخزن الرئيسي' THEN 'المخزن الرئيسي'
                 ELSE 'المخزن 2'
               END AS location_name

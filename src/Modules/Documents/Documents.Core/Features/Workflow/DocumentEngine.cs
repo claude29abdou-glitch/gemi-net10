@@ -389,14 +389,6 @@ internal sealed partial class DocumentEngine(
             {
                 throw new BusinessRuleException("Sélectionnez au moins un équipement ou article consommable pour le C12", 400);
             }
-            if (movementKind == "restitution" && requestedConsumables.Count > 0)
-            {
-                throw new BusinessRuleException("لا يوجد استرجاع (إعادة إدماج) للمستهلكات: سند C12 الاسترجاع خاص بالعتاد غير المستهلك", 400);
-            }
-            if (movementKind == "reassignment" && requestedConsumables.Count > 0)
-            {
-                throw new BusinessRuleException("La réaffectation directe des consommables n’est pas prise en charge", 400);
-            }
             if (movementKind == "reassignment")
             {
                 if (sourcePerson is null) throw new BusinessRuleException("Sélectionnez le détenteur actuel pour une réaffectation directe", 400);
@@ -441,12 +433,14 @@ internal sealed partial class DocumentEngine(
                 var unavailable = selectedConsumables.FirstOrDefault(c => c.Quantity > c.Item.StockQuantity);
                 if (unavailable.Item is not null) throw new BusinessRuleException($"Stock insuffisant pour {unavailable.Item.Designation}", 409);
             }
-            if (movementKind == "restitution")
+            if (movementKind is "restitution" or "reassignment")
             {
+                // Réintégration : dotation du bénéficiaire ; réaffectation : dotation du détenteur actuel.
+                var holderId = movementKind == "restitution" ? selectedPerson.Id : sourcePerson!.Id;
                 for (var i = 0; i < selectedConsumables.Count; i++)
                 {
                     var c = selectedConsumables[i];
-                    var outstanding = await consumables.GetOutstandingAsync(c.Item.Id, selectedPerson.Id);
+                    var outstanding = await consumables.GetOutstandingAsync(c.Item.Id, holderId);
                     if (c.Quantity > outstanding)
                     {
                         throw new BusinessRuleException(
@@ -748,10 +742,6 @@ internal sealed partial class DocumentEngine(
             lines.Where(l => !string.IsNullOrEmpty(l.ComponentId)).Select(l => l.ComponentId!).ToList());
 
         await equipment.ValidateC12Async(request);
-        if (movementKind == "reassignment" && consumableLines.Count > 0)
-        {
-            throw new BusinessRuleException("Les consommables ne peuvent pas être réaffectés directement", 400);
-        }
         var stocks = new Dictionary<string, ConsumableStockDto?>();
         foreach (var line in consumableLines) stocks[line.ConsumableId!] = await consumables.GetAsync(line.ConsumableId!);
         var existingLines = consumableLines.Where(l => stocks[l.ConsumableId!] is not null).ToList();
@@ -760,11 +750,13 @@ internal sealed partial class DocumentEngine(
             var unavailable = existingLines.FirstOrDefault(l => stocks[l.ConsumableId!]!.StockQuantity < (l.QuantityDelivered ?? 0));
             if (unavailable is not null) throw new BusinessRuleException($"Stock insuffisant pour {unavailable.Nomenclature}", 409);
         }
-        if (movementKind == "restitution")
+        var sourcePersonnelId = snapshot.Node("source_personnel")["id"];
+        if (movementKind is "restitution" or "reassignment")
         {
+            var holderId = movementKind == "restitution" ? doc.PersonnelId : sourcePersonnelId;
             foreach (var line in existingLines)
             {
-                var outstanding = string.IsNullOrEmpty(doc.PersonnelId) ? 0 : await consumables.GetOutstandingAsync(line.ConsumableId!, doc.PersonnelId);
+                var outstanding = string.IsNullOrEmpty(holderId) ? 0 : await consumables.GetOutstandingAsync(line.ConsumableId!, holderId);
                 if ((line.QuantityDelivered ?? 0) > outstanding)
                 {
                     throw new BusinessRuleException($"La dotation restante de {line.Nomenclature} est insuffisante pour cette réintégration", 409);
@@ -811,6 +803,11 @@ internal sealed partial class DocumentEngine(
             if (movementKind == "restitution")
             {
                 await consumables.ReintegrateAsync(operation);
+            }
+            else if (movementKind == "reassignment")
+            {
+                // Le stock ne bouge pas : la dotation passe du détenteur au nouveau bénéficiaire.
+                await consumables.ReassignAsync(operation, sourcePersonnelId!);
             }
             else if (!await consumables.TryDistributeAsync(operation))
             {
@@ -864,8 +861,10 @@ internal sealed partial class DocumentEngine(
         var consumableLines = await db.QueryAsync<DocumentItem>("""
             SELECT * FROM accounting_document_lines WHERE document_id = @id AND consumable_id IS NOT NULL
             """, new { id = doc.Id });
+        // Une réaffectation n'a pas touché au stock : seuls ses mouvements sont supprimés.
         await consumables.RevertDocumentAsync(doc.Id,
-            consumableLines.Select(l => new ConsumableQuantity(l.ConsumableId!, l.QuantityDelivered ?? 0)).ToList(),
+            movementKind == "reassignment" ? []
+                : consumableLines.Select(l => new ConsumableQuantity(l.ConsumableId!, l.QuantityDelivered ?? 0)).ToList(),
             movementKind == "restitution");
     }
 

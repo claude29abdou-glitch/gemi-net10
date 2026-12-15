@@ -102,6 +102,25 @@ internal sealed partial class ConsommablesApi(IDbSession db) : IConsommablesApi
         });
     }
 
+    public async Task ReassignAsync(ConsumableDistribution d, string fromPersonnelId)
+    {
+        var occurredAt = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'");
+        foreach (var (type, quantity, personnelId) in new[] { ("REASSIGNMENT_OUT", d.Quantity, fromPersonnelId), ("REASSIGNMENT_IN", -d.Quantity, d.PersonnelId) })
+        {
+            await db.ExecuteAsync("""
+                INSERT INTO consumable_movements (
+                  id, consumable_id, document_id, movement_type, quantity, personnel_id, organizational_unit_id,
+                  reference_number, occurred_at, notes, actor_user_id)
+                VALUES (@id, @ConsumableId, @DocumentId, @type, @quantity, @personnelId, @UnitId,
+                  @ReferenceNumber, @occurredAt, @Notes, @ActorUserId)
+                """, new
+            {
+                id = $"cons-movement-{Guid.NewGuid()}",
+                d.ConsumableId, d.DocumentId, type, quantity, personnelId, d.UnitId, d.ReferenceNumber, occurredAt, d.Notes, d.ActorUserId,
+            });
+        }
+    }
+
     public async Task RevertDocumentAsync(string documentId, IReadOnlyList<ConsumableQuantity> lines, bool restitution)
     {
         foreach (var line in lines.Where(l => l.Quantity > 0))

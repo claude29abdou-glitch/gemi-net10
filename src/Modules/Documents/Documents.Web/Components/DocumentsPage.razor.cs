@@ -557,11 +557,35 @@ public partial class DocumentsPage : IDisposable
             EquipmentReturnStates = snapshot.Map("equipment_return_states").ToDictionary(x => x.Key, x => x.Value),
             CloneFromDocumentId = doc.Id,
             EquipmentIds = doc.Items.Select(i => i.EquipmentId).Where(id => !string.IsNullOrEmpty(id)).Distinct().Cast<string>().ToList(),
+            EquipmentComponentsSelection = ComponentSelection(doc),
             ConsumableQuantities = consumables,
             Notes = doc.Notes ?? "",
         };
-        // Nouveau C12 indépendant : l'ancien n'est pas modifié ; le matériel est revu à l'ouverture (sans S/N seulement).
+        // Nouveau C12 indépendant : tout le contenu de l'ancien est repris et reste modifiable ; l'ancien ne change pas.
         return OpenFormAsync(new DocumentFormSeed { Form = form, CloneNumber = doc.Number }, reloadReferences: true);
+    }
+
+    /// <summary>Composants des lots retenus dans un C12 (les autres étaient restés au magasin).</summary>
+    private static Dictionary<string, List<string>> ComponentSelection(DocumentRow doc)
+    {
+        var selection = new Dictionary<string, List<string>>();
+        foreach (var item in doc.Items.Where(i => !string.IsNullOrEmpty(i.EquipmentId) && !string.IsNullOrEmpty(i.ComponentId)))
+        {
+            if (!selection.TryGetValue(item.EquipmentId!, out var list)) selection[item.EquipmentId!] = list = [];
+            list.Add(item.ComponentId!);
+        }
+        return selection;
+    }
+
+    private static Dictionary<string, decimal> ConsumableQuantities(DocumentRow doc)
+    {
+        var quantities = new Dictionary<string, decimal>();
+        foreach (var item in doc.Items.Where(i => !string.IsNullOrEmpty(i.ConsumableId)))
+        {
+            quantities[item.ConsumableId!] = quantities.GetValueOrDefault(item.ConsumableId!)
+                + (item.QuantityDelivered is > 0 ? item.QuantityDelivered.Value : 1);
+        }
+        return quantities;
     }
 
     private Task CreateRestitutionFromC12Async(DocumentRow doc)
@@ -581,7 +605,11 @@ public partial class DocumentsPage : IDisposable
             MovementReason = isAr ? $"استرجاع العتاد المسلم بموجب سند C12 رقم {number}" : $"Réintégration du matériel distribué selon le C12 N° {number}",
             CloneFromDocumentId = doc.Id,
             EquipmentIds = doc.Items.Select(i => i.EquipmentId).Where(id => !string.IsNullOrEmpty(id)).Distinct().Cast<string>().ToList(),
-            // Les consommables ordinaires ne sont pas repris par défaut.
+            EquipmentComponentsSelection = ComponentSelection(doc),
+            EquipmentReturnStates = doc.Items.Select(i => i.EquipmentId).Where(id => !string.IsNullOrEmpty(id)).Distinct()
+                .ToDictionary(id => id!, _ => "Functional"),
+            // Tout le C12 est repris : matériel et consommables (dans la limite de la dotation restante).
+            ConsumableQuantities = ConsumableQuantities(doc),
             Notes = isAr ? $"استرجاع العتاد المسلم بموجب سند التوزيع C12 رقم {number}." : $"Réintégration du matériel affecté sous le C12 N° {number}.",
         };
         // Le matériel restitué est l'attribution courante : les références sont rechargées.

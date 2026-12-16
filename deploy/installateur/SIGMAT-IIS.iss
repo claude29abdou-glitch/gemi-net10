@@ -138,7 +138,7 @@ begin
   Missing := '';
   if not FileExists(ExpandConstant('{sys}\inetsrv\appcmd.exe')) then
     Missing := Missing + #13#10 + '- IIS (rôle Serveur Web)';
-  if not FileExists(ExpandConstant('{sys}\inetsrv\aspnetcorev2.dll')) then
+  if not FileExists(ExpandConstant('{commonpf64}\IIS\Asp.Net Core Module\V2\aspnetcorev2.dll')) then
     Missing := Missing + #13#10 + '- .NET 10 Hosting Bundle (module ASP.NET Core V2)';
   if not FileExists(ExpandConstant('{sys}\inetsrv\iiswsock.dll')) then
     Missing := Missing + #13#10 + '- Protocole WebSocket d''IIS (Install-WindowsFeature Web-WebSockets)';

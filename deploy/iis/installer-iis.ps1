@@ -38,7 +38,10 @@ try {
     $appcmd = Join-Path $env:windir "system32\inetsrv\appcmd.exe"
     Step "Verification d'IIS et du Hosting Bundle"
     if (-not (Test-Path $appcmd)) { throw "IIS n'est pas installe (appcmd.exe introuvable)." }
-    if (-not (Test-Path (Join-Path $env:windir "system32\inetsrv\aspnetcorev2.dll"))) {
+    # Le Hosting Bundle installe le module dans Program Files (pas dans inetsrv) et l'inscrit dans globalModules.
+    $ancm = Test-Path (Join-Path $env:ProgramFiles "IIS\Asp.Net Core Module\V2\aspnetcorev2.dll")
+    if (-not $ancm) { $ancm = [bool]((& $appcmd list config -section:system.webServer/globalModules) -match "AspNetCoreModuleV2") }
+    if (-not $ancm) {
         throw "Module ASP.NET Core V2 absent : installez le .NET 10 Hosting Bundle, puis relancez ce script."
     }
     if (-not (Test-Path (Join-Path $env:windir "system32\inetsrv\iiswsock.dll"))) {

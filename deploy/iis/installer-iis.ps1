@@ -78,7 +78,7 @@ try {
     } else {
     Step "Copie de l'application vers $app"
     # data\, logs\, backups\ du dossier publie ne sont jamais copies : les donnees vivent dans $data.
-    & robocopy $source $app /E /XD (Join-Path $source "data") (Join-Path $source "logs") (Join-Path $source "backups") /XF installer-iis.log app_offline.htm /NFL /NDL /NJH /NJS /NP | Out-Null
+    & robocopy $source $app /E /XD (Join-Path $source "data") (Join-Path $source "logs") (Join-Path $source "backups") /XF installer-iis.log app_offline.htm /R:3 /W:5 /NFL /NDL /NJH /NJS /NP | Out-Null
     if ($LASTEXITCODE -ge 8) { throw "Echec de la copie des fichiers (robocopy, code $LASTEXITCODE)." }
     }
 
@@ -106,6 +106,10 @@ try {
     Set-Var "ConnectionStrings__Sqlite" ("Data Source=" + (Join-Path $data "gemi.db"))
     Set-Var "DOTNET_EnableWriteXorExecute" "0"
     Set-Var "BackupDirectory" $backups
+    # Sous IIS, c'est IIS qui ecoute sur le port du site : sans ces deux valeurs, SIGMAT croirait au demarrage
+    # que son port 37700 est pris (par IIS lui-meme) et tenterait d'en changer. Port 0 = aucun controle de port.
+    Set-Var "ASPNETCORE_URLS" "http://127.0.0.1:0"
+    Set-Var "Urls" "http://127.0.0.1:0"
     $xml.Save($webConfig)
 
     Step "Pool d'applications $NomPool (sans code manage, toujours demarre)"

@@ -4,6 +4,7 @@
         powershell -ExecutionPolicy Bypass -File installer-iis.ps1
     Options :
         -Racine D:\Sites\SIGMAT   dossier de SIGMAT (app\, data\, backups\)
+        -Application / -Donnees / -Sauvegardes   emplacements separes (remplacent ceux tires de -Racine)
         -Port 37700               port du site SIGMAT (doit etre libre : les autres sites ne sont jamais modifies)
         -NomHote ""               nom d'hote de la liaison (ex. sigmat.mondomaine.local) ; vide = toutes les adresses
         -Base chemin\gemi.db      base SQLite a reprendre (premiere installation seulement ; jamais ecrasee ensuite)
@@ -12,6 +13,9 @@
 #>
 param(
     [string]$Racine = "D:\Sites\SIGMAT",
+    [string]$Application = "",
+    [string]$Donnees = "",
+    [string]$Sauvegardes = "",
     [int]$Port = 37700,
     [string]$NomHote = "",
     [string]$Base = "",
@@ -41,9 +45,11 @@ try {
         throw "Protocole WebSocket d'IIS absent (requis par les ecrans interactifs). Serveur : Install-WindowsFeature Web-WebSockets ; poste Windows : Fonctionnalites Windows > IIS > Protocole WebSocket."
     }
 
-    $app = Join-Path $Racine "app"
-    $data = Join-Path $Racine "data"
-    $backups = Join-Path $Racine "backups"
+    $app = if ($Application) { $Application } else { Join-Path $Racine "app" }
+    $data = if ($Donnees) { $Donnees } else { Join-Path $Racine "data" }
+    $backups = if ($Sauvegardes) { $Sauvegardes } else { Join-Path $Racine "backups" }
+    # Lance depuis le dossier de l'application (installateur .exe) : les fichiers y sont deja.
+    $inPlace = [IO.Path]::GetFullPath($source).TrimEnd('\') -ieq [IO.Path]::GetFullPath($app).TrimEnd('\')
     $siteExists = (& $appcmd list site /name:$NomSite) -ne $null
 
     Step "Port $Port"
@@ -55,19 +61,23 @@ try {
         }
     }
 
-    Step "Dossiers $Racine"
+    Step "Dossiers : application $app ; donnees $data ; sauvegardes $backups"
     foreach ($dir in $app, $data, $backups, (Join-Path $app "logs")) { New-Item -ItemType Directory -Force $dir | Out-Null }
 
-    if ($siteExists) {
+    if ($siteExists -and -not $inPlace) {
         Step "Mise a jour : SIGMAT est mis hors ligne pendant la copie (app_offline.htm)"
         Set-Content -Path (Join-Path $app "app_offline.htm") -Value "<html><body><h1>SIGMAT est en cours de mise a jour</h1><p>Reessayez dans une minute.</p></body></html>" -Encoding UTF8
         Start-Sleep -Seconds 5
     }
 
+    if ($inPlace) {
+        Step "Application deja en place dans $app"
+    } else {
     Step "Copie de l'application vers $app"
     # data\, logs\, backups\ du dossier publie ne sont jamais copies : les donnees vivent dans $data.
     & robocopy $source $app /E /XD (Join-Path $source "data") (Join-Path $source "logs") (Join-Path $source "backups") /XF installer-iis.log app_offline.htm /NFL /NDL /NJH /NJS /NP | Out-Null
     if ($LASTEXITCODE -ge 8) { throw "Echec de la copie des fichiers (robocopy, code $LASTEXITCODE)." }
+    }
 
     if ($Base -and -not (Test-Path (Join-Path $data "gemi.db"))) {
         Step "Reprise de la base $Base"
@@ -92,6 +102,7 @@ try {
     Set-Var "ASPNETCORE_ENVIRONMENT" "Production"
     Set-Var "ConnectionStrings__Sqlite" ("Data Source=" + (Join-Path $data "gemi.db"))
     Set-Var "DOTNET_EnableWriteXorExecute" "0"
+    Set-Var "BackupDirectory" $backups
     $xml.Save($webConfig)
 
     Step "Pool d'applications $NomPool (sans code manage, toujours demarre)"
@@ -145,7 +156,7 @@ try {
     Write-Host "=== INSTALLATION IIS OK ==="
 }
 catch {
-    Remove-Item (Join-Path $Racine "app\app_offline.htm") -ErrorAction SilentlyContinue
+    if ($app) { Remove-Item (Join-Path $app "app_offline.htm") -ErrorAction SilentlyContinue }
     Write-Host "=== ECHEC : $($_.Exception.Message)" -ForegroundColor Red
     Stop-Transcript | Out-Null
     exit 1

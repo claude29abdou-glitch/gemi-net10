@@ -78,7 +78,19 @@ quand GEMI répond de nouveau.
 2. Remplacer tous les fichiers **sauf** `data\` (et `appsettings.json` si vous l'avez modifié).
 3. Relancer : `schtasks /Run /TN GEMI` (ou redémarrer le serveur).
 
-## 4. Hébergement IIS (facultatif)
+## 4. Hébergement IIS (serveur partagé avec d'autres applications)
 
-`web.config` est fourni (module ASP.NET Core V2, WebSockets activés pour les écrans interactifs).
-Le module « ASP.NET Core Hosting Bundle » doit alors être installé sur le serveur.
+Prérequis sur le serveur : rôle IIS avec **Protocole WebSocket**, puis **.NET 10 Hosting Bundle**
+(son installation redémarre IIS : prévoir un court arrêt des autres sites).
+
+Depuis le dossier publié, clic droit sur `installer-iis.cmd` > **Exécuter en tant qu'administrateur** :
+
+- crée (ou met à jour) un pool dédié `SIGMAT` (sans code managé, toujours démarré, recyclage à 03:00 sans chevauchement)
+  et un site dédié `SIGMAT` sur le port 37700 ; les autres sites et pools ne sont jamais modifiés,
+  et le script s'arrête si le port est déjà pris ;
+- copie l'application dans `D:\Sites\SIGMAT\app`, les données vivent dans `D:\Sites\SIGMAT\data` (jamais écrasées) ;
+- règle `web.config`, les droits NTFS du pool, le pare-feu, puis vérifie que SIGMAT répond.
+
+Options : `-Racine`, `-Port`, `-NomHote`, et `-Base chemin\gemi.db` pour reprendre une base existante à la première installation.
+Mise à jour : relancer le même script depuis la nouvelle publication (SIGMAT passe hors ligne le temps de la copie).
+SQL Server : se connecter en administrateur, puis Paramètres › SQL Server (migration, bascule, copie locale gemi.db).

@@ -53,6 +53,7 @@ try {
     Copy-Item (Join-Path $PSScriptRoot "web.config") $out -Force
     Copy-Item (Join-Path $PSScriptRoot "LISEZMOI-deploiement.md") $out -Force
     Copy-Item (Join-Path $PSScriptRoot "serveur\*") $out -Force
+    Copy-Item (Join-Path $PSScriptRoot "iis\*") $out -Force
     foreach ($dir in "logs", "backups", "data") { New-Item -ItemType Directory -Force (Join-Path $out $dir) | Out-Null }
 
     if (-not $NoData) {

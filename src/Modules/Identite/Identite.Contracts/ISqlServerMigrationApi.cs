@@ -14,7 +14,11 @@ public sealed record SqlServerMigrationResultDto(
 /// </summary>
 public sealed record SqlServerMigrationStateDto(
     bool ConnectionReady, string Server, string? LastDatabase, string? LastMigratedAt, long? LastRows, bool Running,
-    bool WorkingOnSqlServer = false, string? WorkingDatabase = null);
+    bool WorkingOnSqlServer = false, string? WorkingDatabase = null,
+    int LocalCopyMinutes = 0, string? LocalCopyAt = null, long? LocalCopyRows = null, string? LocalCopyError = null);
+
+/// <summary>Copie locale mise à jour : gemi.db contient maintenant <paramref name="Rows"/> lignes copiées depuis SQL Server.</summary>
+public sealed record SqliteLocalCopyDto(long Rows, string CopiedAt, double Seconds);
 
 /// <summary>Retour à SQLite : gemi.db reconstruit depuis SQL Server, ancien gemi.db mis de côté dans <paramref name="PreviousDatabaseBackup"/>.</summary>
 public sealed record SqliteSwitchBackDto(string SqlServerDatabase, long Rows, string? PreviousDatabaseBackup);
@@ -36,4 +40,13 @@ public interface ISqlServerMigrationApi
 
     /// <summary>Quitte SQL Server : gemi.db est reconstruit avec les données de la base SQL Server, qui reste en place.</summary>
     Task<SqliteSwitchBackDto> SwitchBackToSqliteAsync();
+
+    /// <summary>
+    /// Synchronisation SQL Server → gemi.db (GEMI sur SQL Server seulement) : gemi.db devient une copie à jour et
+    /// vérifiée de la base SQL Server, qui reste la base de travail.
+    /// </summary>
+    Task<SqliteLocalCopyDto> RefreshLocalCopyAsync();
+
+    /// <summary>Mise à jour automatique de la copie locale toutes les <paramref name="minutes"/> minutes (0 = désactivée).</summary>
+    Task SetLocalCopyIntervalAsync(int minutes);
 }

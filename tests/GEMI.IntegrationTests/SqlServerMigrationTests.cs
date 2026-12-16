@@ -279,6 +279,97 @@ public sealed class SqlServerMigrationTests
         }
     }
 
+    [SqlServerFact]
+    public async Task On_SQL_Server_the_admin_refreshes_gemi_db_as_a_verified_local_copy()
+    {
+        await using var host = await GemiTestHost.StartAsync();
+        await using var admin = host.As();
+        static ISqlServerMigrationApi Api(IServiceProvider sp) => sp.GetRequiredService<ISqlServerMigrationApi>();
+        static Task<T> Get<T>(IServiceProvider sp) where T : notnull => Task.FromResult(sp.GetRequiredService<T>());
+        var engine = await admin.RunAsync(Get<DatabaseEngine>);
+        var store = await admin.RunAsync(Get<DatabaseEngineStore>);
+
+        // Sur SQLite, gemi.db est la base de travail : pas de copie locale.
+        Assert.Equal(409, (await Assert.ThrowsAsync<BusinessRuleException>(() => admin.RunAsync(sp => Api(sp).RefreshLocalCopyAsync()))).StatusCode);
+        Assert.Equal(409, (await Assert.ThrowsAsync<BusinessRuleException>(() => admin.RunAsync(async sp => { await Api(sp).SetLocalCopyIntervalAsync(30); return true; }))).StatusCode);
+
+        var settings = Target("GEMI_Synchro");
+        await admin.RunAsync(sp => sp.GetRequiredService<ISqlServerSyncApi>().SaveConfigAsync(new SqlServerSyncInput(
+            true, settings.Server, settings.Port, "", settings.DatabaseName, "dbo", settings.Username, settings.Password, false, true, "push")));
+        var database = NewName();
+        try
+        {
+            await admin.RunAsync(sp => Api(sp).MigrateAsync(database, switchToSqlServer: true));
+            Assert.True(engine.IsSqlServer);
+            var state = await admin.RunAsync(sp => Api(sp).GetStateAsync());
+            Assert.Null(state.LocalCopyAt);
+            Assert.Equal(0, state.LocalCopyMinutes);
+
+            var after = await TestData.PersonAsync(host, lastName: "Saisie sur SQL Server");
+            await using (var file = new SqliteConnection($"Data Source={host.Database.FilePath};Pooling=False"))
+            {
+                Assert.Equal(0L, await file.ExecuteScalarAsync<long>("SELECT COUNT(*) FROM personnel WHERE id = @after", new { after }));
+            }
+            string localKey;
+            await using (var file = new SqliteConnection($"Data Source={host.Database.FilePath};Pooling=False"))
+            {
+                localKey = await file.ExecuteScalarAsync<string>("SELECT value FROM app_secrets WHERE name = 'sync_encryption_key'") ?? "";
+            }
+            // Clé différente côté SQL Server : la copie doit garder la clé locale, sinon base-de-travail.json devient illisible.
+            await using (var server = new SqlConnection(Target(database).ConnectionString()))
+            {
+                await server.ExecuteAsync("UPDATE app_secrets SET value = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=' WHERE name = 'sync_encryption_key'");
+            }
+
+            await using (var viewer = host.As(Roles.Viewer, "viewer-id", "viewer"))
+            {
+                Assert.Equal(403, (await Assert.ThrowsAsync<BusinessRuleException>(() => viewer.RunAsync(sp => Api(sp).RefreshLocalCopyAsync()))).StatusCode);
+            }
+
+            var copy = await admin.RunAsync(sp => Api(sp).RefreshLocalCopyAsync());
+            Assert.True(copy.Rows > 0);
+            Assert.True(engine.IsSqlServer);
+            await using (var file = new SqliteConnection($"Data Source={host.Database.FilePath};Mode=ReadOnly;Pooling=False"))
+            {
+                Assert.Equal(1L, await file.ExecuteScalarAsync<long>("SELECT COUNT(*) FROM personnel WHERE id = @after", new { after }));
+                Assert.Equal(localKey, await file.ExecuteScalarAsync<string>("SELECT value FROM app_secrets WHERE name = 'sync_encryption_key'"));
+                Assert.Equal("ok", await file.ExecuteScalarAsync<string>("PRAGMA integrity_check"));
+            }
+            Assert.Equal(settings.Password, store.Read()!.Password);
+            Assert.False(File.Exists(host.Database.FilePath + ".copie-locale.tmp"));
+            state = await admin.RunAsync(sp => Api(sp).GetStateAsync());
+            Assert.Equal(copy.CopiedAt, state.LocalCopyAt);
+            Assert.Equal(copy.Rows, state.LocalCopyRows);
+            Assert.Null(state.LocalCopyError);
+            Assert.Equal(1, await host.ScalarAsync<long>("SELECT COUNT(*) FROM audit_logs WHERE action = 'SQLITE_LOCAL_COPY'"));
+
+            // Réglage de la synchronisation automatique, gardé à côté de gemi.db.
+            await admin.RunAsync(async sp => { await Api(sp).SetLocalCopyIntervalAsync(30); return true; });
+            Assert.Equal(30, (await admin.RunAsync(sp => Api(sp).GetStateAsync())).LocalCopyMinutes);
+            Assert.Contains("\"local_copy_minutes\": 30", await File.ReadAllTextAsync(store.FilePath));
+            await Assert.ThrowsAsync<BusinessRuleException>(() => admin.RunAsync(async sp => { await Api(sp).SetLocalCopyIntervalAsync(7); return true; }));
+
+            // Retour à SQLite : toujours possible après une copie locale.
+            await admin.RunAsync(sp => Api(sp).SwitchBackToSqliteAsync());
+            Assert.False(engine.IsSqlServer);
+            Assert.Equal(1, await host.ScalarAsync<long>("SELECT COUNT(*) FROM personnel WHERE id = @after", new { after }));
+        }
+        finally
+        {
+            await DropAsync(database);
+        }
+    }
+
+    [Fact]
+    public void Automatic_local_copy_waits_for_the_chosen_interval()
+    {
+        var service = new AutoLocalCopyService(null!, new DatabaseEngine(), null!, Microsoft.Extensions.Logging.Abstractions.NullLogger<AutoLocalCopyService>.Instance);
+        var now = DateTimeOffset.Parse("2026-12-16T12:00:00Z");
+        Assert.True(service.IsDue(new DatabaseEngineStore.LocalCopyStatus(30, null, null, null), now));
+        Assert.False(service.IsDue(new DatabaseEngineStore.LocalCopyStatus(30, "2026-12-16T11:45:00.000Z", 10, null), now));
+        Assert.True(service.IsDue(new DatabaseEngineStore.LocalCopyStatus(30, "2026-12-16T11:30:00.000Z", 10, null), now));
+    }
+
     [Fact]
     public void Converts_SQLite_values_without_loss_or_refuses_them()
     {

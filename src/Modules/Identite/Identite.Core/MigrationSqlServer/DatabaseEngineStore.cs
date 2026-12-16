@@ -34,7 +34,54 @@ public sealed class DatabaseEngineStore(IConfiguration configuration, IHostEnvir
         [property: JsonPropertyName("password_enc")] string PasswordEnc,
         [property: JsonPropertyName("encrypt")] bool Encrypt,
         [property: JsonPropertyName("trust_server_certificate")] bool TrustServerCertificate,
-        [property: JsonPropertyName("switched_at")] string SwitchedAt);
+        [property: JsonPropertyName("switched_at")] string SwitchedAt,
+        [property: JsonPropertyName("local_copy_minutes")] int LocalCopyMinutes = 0,
+        [property: JsonPropertyName("local_copy_at")] string? LocalCopyAt = null,
+        [property: JsonPropertyName("local_copy_rows")] long? LocalCopyRows = null,
+        [property: JsonPropertyName("local_copy_error")] string? LocalCopyError = null);
+
+    /// <summary>Copie locale de la base SQL Server dans gemi.db (mode SQL Server) : réglage et dernier résultat.</summary>
+    public sealed record LocalCopyStatus(int Minutes, string? CopiedAt, long? Rows, string? Error);
+
+    private static readonly object FileLock = new();
+
+    private Pointer? ReadSqlServerPointer()
+    {
+        if (!File.Exists(FilePath)) return null;
+        var pointer = JsonSerializer.Deserialize<Pointer>(File.ReadAllText(FilePath));
+        return pointer is { Engine: "sqlserver" } ? pointer : null;
+    }
+
+    /// <summary>null : GEMI travaille sur SQLite (pas de copie locale).</summary>
+    public LocalCopyStatus? ReadLocalCopy()
+    {
+        lock (FileLock)
+        {
+            return ReadSqlServerPointer() is { } p ? new LocalCopyStatus(p.LocalCopyMinutes, p.LocalCopyAt, p.LocalCopyRows, p.LocalCopyError) : null;
+        }
+    }
+
+    /// <summary>Intervalle de mise à jour automatique de la copie locale, en minutes (0 = manuelle seulement).</summary>
+    public void SetLocalCopyMinutes(int minutes)
+    {
+        lock (FileLock)
+        {
+            var pointer = ReadSqlServerPointer() ?? throw new InvalidOperationException("GEMI ne travaille pas sur SQL Server.");
+            Save(JsonSerializer.Serialize(pointer with { LocalCopyMinutes = minutes }, Indented));
+        }
+    }
+
+    /// <summary>Résultat d'une mise à jour de la copie locale : réussite (lignes) ou erreur (la dernière copie réussie reste notée).</summary>
+    public void RecordLocalCopy(string at, long? rows, string? error)
+    {
+        lock (FileLock)
+        {
+            if (ReadSqlServerPointer() is not { } pointer) return;
+            Save(JsonSerializer.Serialize(error is null
+                ? pointer with { LocalCopyAt = at, LocalCopyRows = rows, LocalCopyError = null }
+                : pointer with { LocalCopyError = $"{at} : {error}" }, Indented));
+        }
+    }
 
     private SqliteConnection Open()
     {
@@ -56,13 +103,23 @@ public sealed class DatabaseEngineStore(IConfiguration configuration, IHostEnvir
 
     public void UseSqlServer(SqlServerSettings settings)
     {
+        lock (FileLock) UseSqlServerCore(settings);
+    }
+
+    private void UseSqlServerCore(SqlServerSettings settings)
+    {
         using var db = Open();
         var pointer = new Pointer("sqlserver", settings.Server, settings.Port, settings.InstanceName, settings.DatabaseName, settings.Username,
             Encrypt(db, settings.Password), settings.Encrypt, settings.TrustServerCertificate, SyncConfigStore.NowIso());
         Save(JsonSerializer.Serialize(pointer, Indented));
     }
 
-    public void UseSqlite() => Save(JsonSerializer.Serialize(new { engine = "sqlite", switched_at = SyncConfigStore.NowIso() }, Indented));
+    public void UseSqlite()
+    {
+        lock (FileLock) UseSqliteCore();
+    }
+
+    private void UseSqliteCore() => Save(JsonSerializer.Serialize(new { engine = "sqlite", switched_at = SyncConfigStore.NowIso() }, Indented));
 
     private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
 

@@ -36,9 +36,50 @@
                 <span>@Tr("GEMI travaille sur la base SQL Server", "يعمل SIGMAT على قاعدة SQL Server") <span dir="ltr" class="font-black">@state.WorkingDatabase</span>.</span>
             </p>
             <p class="mt-1 text-xs text-indigo-800">
-                @Tr("La synchronisation et la restauration d’une sauvegarde .db sont désactivées ; les sauvegardes restent des fichiers .db exportés depuis SQL Server.",
-                    "المزامنة واستعادة نسخة ‎.db معطلتان؛ تبقى النسخ الاحتياطية ملفات ‎.db مصدّرة من SQL Server.")
+                @Tr("La synchronisation SQLite → SQL Server et la restauration d’une sauvegarde .db sont désactivées ; les sauvegardes restent des fichiers .db exportés depuis SQL Server.",
+                    "المزامنة SQLite → SQL Server واستعادة نسخة ‎.db معطلتان؛ تبقى النسخ الاحتياطية ملفات ‎.db مصدّرة من SQL Server.")
             </p>
+            <div class="mt-3 rounded-lg border border-indigo-100 bg-white p-3">
+                <h4 class="flex items-center gap-1.5 text-sm font-black text-slate-800">
+                    <Icon Name="RefreshCw" Class="h-4 w-4 text-indigo-700" />
+                    @Tr("Synchronisation SQL Server → copie locale (gemi.db)", "المزامنة SQL Server → النسخة المحلية (gemi.db)")
+                </h4>
+                <p class="mt-1 text-[11px] text-slate-600">
+                    @Tr("Recopie la base SQL Server dans gemi.db, vérifiée. SIGMAT continue de travailler sur SQL Server ; gemi.db sert de copie de secours, prête pour « Revenir à SQLite » ou en cas de panne du serveur SQL.",
+                        "ينسخ قاعدة SQL Server إلى gemi.db مع التحقق. يواصل SIGMAT العمل على SQL Server؛ ويبقى gemi.db نسخة احتياطية جاهزة لـ « الرجوع إلى SQLite » أو عند تعطل خادم SQL.")
+                </p>
+                <p class="mt-2 text-xs text-slate-700">
+                    @Tr("Dernière copie", "آخر نسخة") :
+                    @if (state.LocalCopyAt is null)
+                    {
+                        <span class="font-bold">@Tr("jamais", "لم تتم بعد")</span>
+                    }
+                    else
+                    {
+                        <span class="font-bold">@DateFormat.DateTimeText(state.LocalCopyAt)</span> <span>· @state.LocalCopyRows @Tr("lignes", "سطر")</span>
+                    }
+                </p>
+                @if (state.LocalCopyError is not null)
+                {
+                    <p class="mt-1 flex items-start gap-1.5 text-[11px] font-bold text-rose-700"><Icon Name="AlertCircle" Class="mt-0.5 h-3.5 w-3.5 shrink-0" /><span>@Tr("Dernier échec", "آخر فشل") : @state.LocalCopyError</span></p>
+                }
+                <div class="mt-3 flex flex-wrap items-end gap-3">
+                    <button type="button" @onclick="RefreshLocalCopyAsync" disabled="@(busy || state.Running)"
+                            class="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-700 px-4 py-2 text-sm font-bold text-white shadow hover:bg-indigo-800 disabled:opacity-50">
+                        <Icon Name="@(copying ? "Loader2" : "RefreshCw")" Class="@($"h-4 w-4 {(copying ? "animate-spin" : "")}")" />
+                        @(copying ? Tr("Copie en cours…", "جاري النسخ…") : Tr("Synchroniser maintenant", "زامن الآن"))
+                    </button>
+                    <label class="block">
+                        <span class="mb-1 block text-[11px] font-bold text-slate-600">@Tr("Synchronisation automatique", "المزامنة التلقائية")</span>
+                        <select class="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm" value="@state.LocalCopyMinutes" @onchange="SetIntervalAsync" disabled="@busy">
+                            @foreach (var (minutes, label) in Intervals)
+                            {
+                                <option value="@minutes">@label</option>
+                            }
+                        </select>
+                    </label>
+                </div>
+            </div>
             <button type="button" @onclick="SwitchBackAsync" disabled="@(busy || state.Running)"
                     class="mt-3 inline-flex items-center justify-center gap-2 rounded-xl border border-indigo-300 bg-white px-4 py-2 text-sm font-bold text-indigo-800 hover:bg-indigo-100 disabled:opacity-50">
                 <Icon Name="@(busy ? "Loader2" : "RotateCcw")" Class="@($"h-4 w-4 {(busy ? "animate-spin" : "")}")" />
@@ -135,6 +176,17 @@
     private string databaseName = "GEMI_Base";
     private bool busy;
     private bool switchAfter;
+    private bool copying;
+
+    private IEnumerable<(int Minutes, string Label)> Intervals =>
+    [
+        (0, Tr("Désactivée (manuelle)", "معطلة (يدوية)")),
+        (15, Tr("Toutes les 15 minutes", "كل 15 دقيقة")),
+        (30, Tr("Toutes les 30 minutes", "كل 30 دقيقة")),
+        (60, Tr("Toutes les heures", "كل ساعة")),
+        (240, Tr("Toutes les 4 heures", "كل 4 ساعات")),
+        (1440, Tr("Une fois par jour", "مرة في اليوم")),
+    ];
     private (string Type, string Text)? message;
 
     private string Tr(string fr, string ar) => L.Tr(fr, ar);
@@ -185,6 +237,45 @@
         finally
         {
             busy = false;
+        }
+    }
+
+    private async Task RefreshLocalCopyAsync()
+    {
+        busy = copying = true;
+        message = null;
+        result = null;
+        try
+        {
+            var copy = await Api(api => api.RefreshLocalCopyAsync());
+            message = ("success", $"{Tr("Copie locale à jour", "النسخة المحلية محدّثة")} : {copy.Rows} {Tr("lignes", "سطر")} · {copy.Seconds:0.#} s.");
+        }
+        catch (Exception ex)
+        {
+            message = ("error", ex.Message);
+        }
+        finally
+        {
+            busy = copying = false;
+        }
+        try { state = await Api(api => api.GetStateAsync()); } catch (Exception ex) { message = ("error", ex.Message); }
+    }
+
+    private async Task SetIntervalAsync(ChangeEventArgs e)
+    {
+        if (!int.TryParse(e.Value?.ToString(), out var minutes)) return;
+        message = null;
+        try
+        {
+            await Api(async api => { await api.SetLocalCopyIntervalAsync(minutes); return true; });
+            message = ("success", minutes == 0
+                ? Tr("Synchronisation automatique de la copie locale désactivée.", "تم تعطيل المزامنة التلقائية للنسخة المحلية.")
+                : $"{Tr("Synchronisation automatique de la copie locale", "المزامنة التلقائية للنسخة المحلية")} : {Intervals.First(i => i.Minutes == minutes).Label}.");
+            state = await Api(api => api.GetStateAsync());
+        }
+        catch (Exception ex)
+        {
+            message = ("error", ex.Message);
         }
     }
 

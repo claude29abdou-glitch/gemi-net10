@@ -1,5 +1,6 @@
 using System.Data;
 using Dapper;
+using GEMI.SharedKernel.Application;
 using GEMI.SharedKernel.Persistence;
 using Microsoft.Data.SqlClient;
 using Microsoft.Data.Sqlite;
@@ -70,5 +71,22 @@ public static class SqlServerToSqlite
             transaction.Commit();
         }
         await snapshot.CommitAsync();
+    }
+
+    /// <summary>Contrôle d'intégrité de la base exportée, et nombre total de lignes.</summary>
+    internal static async Task<long> CheckAndCountAsync(string path)
+    {
+        await using var check = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
+        await check.OpenAsync();
+        if (await check.ExecuteScalarAsync<string>("PRAGMA integrity_check") != "ok")
+        {
+            throw new BusinessRuleException("Contrôle d’intégrité de la base reconstruite échoué : SIGMAT reste sur SQL Server.", 500);
+        }
+        long rows = 0;
+        foreach (var table in await check.QueryAsync<string>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"))
+        {
+            rows += await check.ExecuteScalarAsync<long>($"SELECT COUNT(*) FROM \"{table}\"");
+        }
+        return rows;
     }
 }

@@ -28,7 +28,7 @@ internal sealed class SqlServerMigrationApi(
     public const string AuditSwitchBackAction = "SQLSERVER_SWITCH_BACK_TO_SQLITE";
 
     /// <summary>Une seule bascule à la fois (dans un sens ou dans l'autre).</summary>
-    private static readonly SemaphoreSlim SwitchLock = new(1, 1);
+    internal static readonly SemaphoreSlim SwitchLock = new(1, 1);
 
     private void DemandAdmin()
     {
@@ -55,8 +55,10 @@ internal sealed class SqlServerMigrationApi(
             lastDatabase = json.RootElement.TryGetProperty("database", out var d) ? d.GetString() : null;
             lastRows = json.RootElement.TryGetProperty("rows", out var r) ? r.GetInt64() : null;
         }
+        var copy = engine.IsSqlServer ? engineStore.ReadLocalCopy() : null;
         return new SqlServerMigrationStateDto(ready, ready ? server : "", lastDatabase, last?.CreatedAt, lastRows,
-            SqlServerMigrator.IsRunning || SwitchLock.CurrentCount == 0, engine.IsSqlServer, engine.SqlServerLabel);
+            SqlServerMigrator.IsRunning || SwitchLock.CurrentCount == 0, engine.IsSqlServer, engine.SqlServerLabel,
+            copy?.Minutes ?? 0, copy?.CopiedAt, copy?.Rows, copy?.Error);
     }
 
     public async Task<SqlServerMigrationResultDto> MigrateAsync(string databaseName, bool switchToSqlServer = false)
@@ -64,7 +66,7 @@ internal sealed class SqlServerMigrationApi(
         DemandAdmin();
         if (engine.IsSqlServer)
         {
-            throw new BusinessRuleException($"GEMI travaille déjà sur la base SQL Server {engine.SqlServerLabel}. Revenez d’abord à SQLite pour migrer à nouveau.", 409);
+            throw new BusinessRuleException($"SIGMAT travaille déjà sur la base SQL Server {engine.SqlServerLabel}. Revenez d’abord à SQLite pour migrer à nouveau.", 409);
         }
         var name = (databaseName ?? "").Trim();
         if (!SqlServerMigrator.IsValidDatabaseName(name))
@@ -156,10 +158,34 @@ internal sealed class SqlServerMigrationApi(
         await scope.ServiceProvider.GetRequiredService<IAuditLog>().WriteAsync(currentUser.UserId, action, "Sync", null, details);
     }
 
+    public const string AuditLocalCopyAction = "SQLITE_LOCAL_COPY";
+    public const string AuditLocalCopySettingsAction = "SQLITE_LOCAL_COPY_SETTINGS";
+
+    public async Task<SqliteLocalCopyDto> RefreshLocalCopyAsync()
+    {
+        DemandAdmin();
+        SqliteLocalCopy.Result result;
+        await using (var scope = scopes.CreateAsyncScope())
+        {
+            result = await scope.ServiceProvider.GetRequiredService<SqliteLocalCopy>().RefreshAsync();
+        }
+        await audit.WriteAsync(currentUser.UserId, AuditLocalCopyAction, "Sync", null, new { database = engine.SqlServerLabel, rows = result.Rows, seconds = result.Seconds });
+        return new SqliteLocalCopyDto(result.Rows, result.CopiedAt, result.Seconds);
+    }
+
+    public async Task SetLocalCopyIntervalAsync(int minutes)
+    {
+        DemandAdmin();
+        if (!engine.IsSqlServer) throw new BusinessRuleException("La copie locale ne sert que lorsque SIGMAT travaille sur SQL Server.", 409);
+        if (!SqliteLocalCopy.AllowedMinutes.Contains(minutes)) throw new BusinessRuleException("Intervalle non proposé.");
+        engineStore.SetLocalCopyMinutes(minutes);
+        await audit.WriteAsync(currentUser.UserId, AuditLocalCopySettingsAction, "Sync", null, new { minutes });
+    }
+
     public async Task<SqliteSwitchBackDto> SwitchBackToSqliteAsync()
     {
         DemandAdmin();
-        if (!engine.IsSqlServer) throw new BusinessRuleException("GEMI travaille déjà sur SQLite (gemi.db).", 409);
+        if (!engine.IsSqlServer) throw new BusinessRuleException("SIGMAT travaille déjà sur SQLite (gemi.db).", 409);
         if (!await SwitchLock.WaitAsync(0)) throw new BusinessRuleException("Une bascule de base est déjà en cours.", 409);
         try
         {
@@ -184,34 +210,17 @@ internal sealed class SqlServerMigrationApi(
                 try
                 {
                     await SqlServerToSqlite.ExportAsync(sqlServer, exported);
-                    rows = await CheckAndCountAsync(exported);
+                    rows = await SqlServerToSqlite.CheckAndCountAsync(exported);
 
-                    // L'ancien gemi.db (données d'avant la bascule) est mis de côté dans le dossier des sauvegardes.
-                    SqliteConnection.ClearAllPools();
+                    // L'ancien gemi.db (données d'avant la bascule) est copié dans le dossier des sauvegardes, puis son contenu
+                    // est remplacé par l'API de sauvegarde de SQLite : sous Windows, le fichier peut rester ouvert par SIGMAT.
                     if (File.Exists(databasePath))
                     {
-                        await using (var old = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = databasePath, Pooling = false }.ToString()))
-                        {
-                            await old.OpenAsync();
-                            await old.ExecuteAsync("PRAGMA wal_checkpoint(TRUNCATE)");
-                        }
                         Directory.CreateDirectory(backupDirectory);
                         previous = Path.Combine(backupDirectory, $"logeci-avant-retour-sqlite-{stamp}.db");
-                        File.Move(databasePath, previous);
-                        foreach (var suffix in new[] { "-wal", "-shm" })
-                        {
-                            if (File.Exists(databasePath + suffix)) File.Delete(databasePath + suffix);
-                        }
+                        await OfflineDatabaseTool.CopyAsync(databasePath, previous);
                     }
-                    try
-                    {
-                        File.Move(exported, databasePath);
-                    }
-                    catch
-                    {
-                        if (previous is not null && !File.Exists(databasePath)) File.Move(previous, databasePath);
-                        throw;
-                    }
+                    SqliteLocalCopy.OverwriteWith(databasePath, exported);
                     engineStore.UseSqlite();
                     engine.UseSqlite();
                 }
@@ -232,22 +241,5 @@ internal sealed class SqlServerMigrationApi(
         {
             SwitchLock.Release();
         }
-    }
-
-    /// <summary>Contrôle d'intégrité de la base exportée, et nombre total de lignes.</summary>
-    private static async Task<long> CheckAndCountAsync(string path)
-    {
-        await using var check = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
-        await check.OpenAsync();
-        if (await check.ExecuteScalarAsync<string>("PRAGMA integrity_check") != "ok")
-        {
-            throw new BusinessRuleException("Contrôle d’intégrité de la base reconstruite échoué : GEMI reste sur SQL Server.", 500);
-        }
-        long rows = 0;
-        foreach (var table in await check.QueryAsync<string>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"))
-        {
-            rows += await check.ExecuteScalarAsync<long>($"SELECT COUNT(*) FROM \"{table}\"");
-        }
-        return rows;
     }
 }

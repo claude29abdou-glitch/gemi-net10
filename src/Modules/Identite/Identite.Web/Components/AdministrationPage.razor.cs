@@ -349,8 +349,8 @@ public partial class AdministrationPage
         try
         {
             await Dispatcher.SendAsync(new SaveConnectionModeCommand(connectionForm.Mode, connectionForm.Port, connectionForm.ServerAddress, connectionForm.SyncIntervalMinutes));
-            Notify("success", Tr("Mode enregistré. Fermez GEMI puis relancez-le avec le raccourci GEMI pour l’appliquer.",
-                "تم حفظ النمط. أغلق GEMI ثم أعد تشغيله من الاختصار لتطبيقه."));
+            Notify("success", Tr("Mode enregistré. Fermez SIGMAT puis relancez-le avec son raccourci pour l’appliquer.",
+                "تم حفظ النمط. أغلق SIGMAT ثم أعد تشغيله من الاختصار لتطبيقه."));
             await LoadConnectionAsync();
         }
         catch (BusinessRuleException ex)

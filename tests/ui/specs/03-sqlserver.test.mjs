@@ -38,7 +38,7 @@ test('bascule sur SQL Server puis retour à SQLite', { skip: !connection && 'GEM
     await section().locator('input[type="checkbox"]').check();
     await section().getByRole('button', { name: 'Migrer vers SQL Server' }).click();
     await page.locator('div.fixed.inset-0').getByRole('button', { name: 'Migrer et basculer' }).click();
-    await section().getByText('GEMI travaille sur la base SQL Server').waitFor({ timeout: 120_000 });
+    await section().getByText('SIGMAT travaille sur la base SQL Server').waitFor({ timeout: 120_000 });
     await screenshot(page, 'sqlserver-bascule');
 
     // Tous les écrans lisent maintenant SQL Server (SQL SQLite traduit à la volée).
@@ -51,8 +51,8 @@ test('bascule sur SQL Server puis retour à SQLite', { skip: !connection && 'GEM
     await page.waitForTimeout(2000);
     await section().getByRole('button', { name: 'Revenir à SQLite' }).click();
     await page.locator('div.fixed.inset-0').getByRole('button', { name: 'Revenir à SQLite' }).click();
-    await section().getByText('GEMI travaille de nouveau sur SQLite').waitFor({ timeout: 120_000 });
-    assert.equal(await section().getByText('GEMI travaille sur la base SQL Server').count(), 0);
+    await section().getByText('SIGMAT travaille de nouveau sur SQLite').waitFor({ timeout: 120_000 });
+    assert.equal(await section().getByText('SIGMAT travaille sur la base SQL Server').count(), 0);
 
     await page.goto(`${url}/equipment`);
     await checkPage(page, errors, 'retour SQLite /equipment');

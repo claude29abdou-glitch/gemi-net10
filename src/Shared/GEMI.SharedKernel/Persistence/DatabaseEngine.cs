@@ -34,4 +34,4 @@ public interface IDatabaseEngineSource
 
 /// <summary>Fonction propre à SQLite (fichier, PRAGMA, sauvegarde par copie) demandée alors que GEMI travaille sur SQL Server.</summary>
 public sealed class SqlServerModeException(string action) : Application.BusinessRuleException(
-    $"{action} : indisponible quand GEMI travaille sur SQL Server. Utilisez les outils de SQL Server, ou revenez d’abord à SQLite (Paramètres › SQL Server).", 409);
+    $"{action} : indisponible quand SIGMAT travaille sur SQL Server. Utilisez les outils de SQL Server, ou revenez d’abord à SQLite (Paramètres › SQL Server).", 409);

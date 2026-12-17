@@ -31,6 +31,8 @@ public sealed class IdentiteModule : IModule
         services.AddHostedService<Synchronisation.AutoSyncService>();
         services.AddScoped<ISqlServerMigrationApi, MigrationSqlServer.SqlServerMigrationApi>();
         services.AddSingleton<MigrationSqlServer.DatabaseEngineStore>();
+        services.AddScoped<MigrationSqlServer.SqliteLocalCopy>();
+        services.AddHostedService<MigrationSqlServer.AutoLocalCopyService>();
         services.AddScoped<IDatabaseEngineSource, MigrationSqlServer.DatabaseEngineSource>();
         services.AddHandlersFrom(typeof(IdentiteModule).Assembly);
     }

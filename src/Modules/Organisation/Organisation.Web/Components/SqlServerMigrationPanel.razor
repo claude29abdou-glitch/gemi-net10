@@ -33,7 +33,7 @@
         <div class="mt-4 rounded-xl border border-indigo-200 bg-indigo-50 p-4">
             <p class="flex items-start gap-2 text-sm font-bold text-indigo-900">
                 <Icon Name="Database" Class="mt-0.5 h-4 w-4 shrink-0" />
-                <span>@Tr("GEMI travaille sur la base SQL Server", "يعمل SIGMAT على قاعدة SQL Server") <span dir="ltr" class="font-black">@state.WorkingDatabase</span>.</span>
+                <span>@Tr("SIGMAT travaille sur la base SQL Server", "يعمل SIGMAT على قاعدة SQL Server") <span dir="ltr" class="font-black">@state.WorkingDatabase</span>.</span>
             </p>
             <p class="mt-1 text-xs text-indigo-800">
                 @Tr("La synchronisation SQLite → SQL Server et la restauration d’une sauvegarde .db sont désactivées ; les sauvegardes restent des fichiers .db exportés depuis SQL Server.",
@@ -294,7 +294,7 @@
         try
         {
             var back = await Api(api => api.SwitchBackToSqliteAsync());
-            message = ("success", $"{Tr("GEMI travaille de nouveau sur SQLite", "يعمل SIGMAT مجدداً على SQLite")} ({back.Rows} {Tr("lignes", "سطر")})."
+            message = ("success", $"{Tr("SIGMAT travaille de nouveau sur SQLite", "يعمل SIGMAT مجدداً على SQLite")} ({back.Rows} {Tr("lignes", "سطر")})."
                 + (back.PreviousDatabaseBackup is null ? "" : $" {Tr("Ancien gemi.db", "gemi.db القديم")} : {back.PreviousDatabaseBackup}"));
             state = await Api(api => api.GetStateAsync());
         }

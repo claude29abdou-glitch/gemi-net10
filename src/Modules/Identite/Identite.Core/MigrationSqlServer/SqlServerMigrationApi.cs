@@ -66,7 +66,7 @@ internal sealed class SqlServerMigrationApi(
         DemandAdmin();
         if (engine.IsSqlServer)
         {
-            throw new BusinessRuleException($"GEMI travaille déjà sur la base SQL Server {engine.SqlServerLabel}. Revenez d’abord à SQLite pour migrer à nouveau.", 409);
+            throw new BusinessRuleException($"SIGMAT travaille déjà sur la base SQL Server {engine.SqlServerLabel}. Revenez d’abord à SQLite pour migrer à nouveau.", 409);
         }
         var name = (databaseName ?? "").Trim();
         if (!SqlServerMigrator.IsValidDatabaseName(name))
@@ -185,7 +185,7 @@ internal sealed class SqlServerMigrationApi(
     public async Task<SqliteSwitchBackDto> SwitchBackToSqliteAsync()
     {
         DemandAdmin();
-        if (!engine.IsSqlServer) throw new BusinessRuleException("GEMI travaille déjà sur SQLite (gemi.db).", 409);
+        if (!engine.IsSqlServer) throw new BusinessRuleException("SIGMAT travaille déjà sur SQLite (gemi.db).", 409);
         if (!await SwitchLock.WaitAsync(0)) throw new BusinessRuleException("Une bascule de base est déjà en cours.", 409);
         try
         {

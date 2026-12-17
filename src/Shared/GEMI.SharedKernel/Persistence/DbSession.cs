@@ -189,7 +189,7 @@ public sealed class DbSession : IDbSession, IAsyncDisposable, IDisposable
     {
         if (_engine.Generation != _generation)
         {
-            throw new Application.BusinessRuleException("La base de travail de GEMI vient de changer : recommencez l’opération. / تم تغيير قاعدة العمل، أعد المحاولة.", 409);
+            throw new Application.BusinessRuleException("La base de travail de SIGMAT vient de changer : recommencez l’opération. / تم تغيير قاعدة العمل، أعد المحاولة.", 409);
         }
     }
 

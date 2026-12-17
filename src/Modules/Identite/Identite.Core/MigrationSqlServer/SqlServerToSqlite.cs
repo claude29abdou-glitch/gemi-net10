@@ -80,7 +80,7 @@ public static class SqlServerToSqlite
         await check.OpenAsync();
         if (await check.ExecuteScalarAsync<string>("PRAGMA integrity_check") != "ok")
         {
-            throw new BusinessRuleException("Contrôle d’intégrité de la base reconstruite échoué : GEMI reste sur SQL Server.", 500);
+            throw new BusinessRuleException("Contrôle d’intégrité de la base reconstruite échoué : SIGMAT reste sur SQL Server.", 500);
         }
         long rows = 0;
         foreach (var table in await check.QueryAsync<string>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"))

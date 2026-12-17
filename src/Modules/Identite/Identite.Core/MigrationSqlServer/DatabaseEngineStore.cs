@@ -66,7 +66,7 @@ public sealed class DatabaseEngineStore(IConfiguration configuration, IHostEnvir
     {
         lock (FileLock)
         {
-            var pointer = ReadSqlServerPointer() ?? throw new InvalidOperationException("GEMI ne travaille pas sur SQL Server.");
+            var pointer = ReadSqlServerPointer() ?? throw new InvalidOperationException("SIGMAT ne travaille pas sur SQL Server.");
             Save(JsonSerializer.Serialize(pointer with { LocalCopyMinutes = minutes }, Indented));
         }
     }
@@ -190,8 +190,8 @@ public sealed class DatabaseEngineSource(DatabaseEngineStore store, ILogger<Data
             // Pas de repli silencieux sur gemi.db : les saisies seraient alors réparties entre deux bases.
             logger.LogCritical(error, "Base de travail SQL Server injoignable : {Label}", label);
             throw new InvalidOperationException(
-                $"GEMI travaille sur la base SQL Server {label}, qui ne répond pas : {SqlServerSyncRunner.FriendlyError(error)}. " +
-                "Vérifiez que SQL Server est démarré, puis relancez GEMI.", error);
+                $"SIGMAT travaille sur la base SQL Server {label}, qui ne répond pas : {SqlServerSyncRunner.FriendlyError(error)}. " +
+                "Vérifiez que SQL Server est démarré, puis relancez SIGMAT.", error);
         }
         engine.UseSqlServer(SqlServerConnectionString(settings), label);
     }

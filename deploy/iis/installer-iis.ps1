@@ -129,6 +129,17 @@ try {
         & $appcmd set vdir "$NomSite/" /physicalPath:$app | Out-Null
     }
     & $appcmd set app "$NomSite/" /applicationPool:$NomPool /preloadEnabled:true | Out-Null
+    # SIGMAT est publie en 64 bits : un pool en mode 32 bits (reglage par defaut de certains serveurs) l'empeche de demarrer.
+    & $appcmd set apppool $NomPool /enable32BitAppOnWin64:false | Out-Null
+
+    Step "Sections IIS utilisees par web.config, deverrouillees pour le site $NomSite seulement"
+    # Par defaut, IIS verrouille webSocket et handlers (overrideModeDefault=Deny) : erreur 500.19, code 0x80070021.
+    # Le deverrouillage vise le seul site SIGMAT (balise location dans applicationHost.config) : les autres sites ne changent pas.
+    foreach ($section in "system.webServer/webSocket", "system.webServer/handlers", "system.webServer/aspNetCore",
+                         "system.webServer/security/requestFiltering", "system.webServer/httpProtocol") {
+        & $appcmd unlock config "$NomSite/" "-section:$section" | Out-Null
+        if ($LASTEXITCODE -ne 0) { Warn "Deverrouillage de $section non applique (code $LASTEXITCODE)." }
+    }
 
     Step "Droits NTFS pour IIS AppPool\$NomPool"
     $identity = "IIS AppPool\$NomPool"

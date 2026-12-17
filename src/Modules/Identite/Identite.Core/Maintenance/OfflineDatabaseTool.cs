@@ -83,7 +83,7 @@ public static class OfflineDatabaseTool
         return target;
     }
 
-    private static async Task CopyAsync(string source, string target)
+    internal static async Task CopyAsync(string source, string target)
     {
         await using (var from = new SqliteConnection(ReadWrite(source)))
         await using (var to = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = target, Pooling = false }.ToString()))

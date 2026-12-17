@@ -105,22 +105,25 @@ public sealed class SqliteLocalCopy(
         await copy.ExecuteAsync("INSERT OR REPLACE INTO app_secrets (name, value) VALUES (@name, @key)", new { name = LocalKeyName, key });
     }
 
-    /// <summary>Remplace gemi.db par la copie (même façon de faire que le retour à SQLite).</summary>
-    private static void Replace(string databasePath, string temporary)
+    /// <summary>
+    /// Remplace le contenu de gemi.db par celui de la copie, par l'API de sauvegarde de SQLite (comme la restauration) :
+    /// sous Windows, gemi.db peut rester ouvert par SIGMAT, et un remplacement du fichier serait refusé
+    /// (« Access to the path is denied »).
+    /// </summary>
+    internal static void OverwriteWith(string databasePath, string sourcePath)
     {
+        using (var source = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = sourcePath, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString()))
+        using (var live = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = databasePath, Pooling = false, DefaultTimeout = 30 }.ToString()))
+        {
+            source.Open();
+            live.Open();
+            source.BackupDatabase(live);
+            live.Execute("PRAGMA wal_checkpoint(TRUNCATE)");
+        }
         SqliteConnection.ClearAllPools();
-        if (File.Exists(databasePath))
-        {
-            using var old = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = databasePath, Pooling = false }.ToString());
-            old.Open();
-            old.Execute("PRAGMA wal_checkpoint(TRUNCATE)");
-        }
-        File.Move(temporary, databasePath, overwrite: true);
-        foreach (var suffix in new[] { "-wal", "-shm" })
-        {
-            if (File.Exists(databasePath + suffix)) File.Delete(databasePath + suffix);
-        }
     }
+
+    private static void Replace(string databasePath, string temporary) => OverwriteWith(databasePath, temporary);
 }
 
 /// <summary>Mise à jour automatique de la copie locale gemi.db, à l'intervalle choisi dans Paramètres › SQL Server.</summary>

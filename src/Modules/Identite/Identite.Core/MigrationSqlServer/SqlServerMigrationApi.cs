@@ -212,32 +212,15 @@ internal sealed class SqlServerMigrationApi(
                     await SqlServerToSqlite.ExportAsync(sqlServer, exported);
                     rows = await SqlServerToSqlite.CheckAndCountAsync(exported);
 
-                    // L'ancien gemi.db (données d'avant la bascule) est mis de côté dans le dossier des sauvegardes.
-                    SqliteConnection.ClearAllPools();
+                    // L'ancien gemi.db (données d'avant la bascule) est copié dans le dossier des sauvegardes, puis son contenu
+                    // est remplacé par l'API de sauvegarde de SQLite : sous Windows, le fichier peut rester ouvert par SIGMAT.
                     if (File.Exists(databasePath))
                     {
-                        await using (var old = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = databasePath, Pooling = false }.ToString()))
-                        {
-                            await old.OpenAsync();
-                            await old.ExecuteAsync("PRAGMA wal_checkpoint(TRUNCATE)");
-                        }
                         Directory.CreateDirectory(backupDirectory);
                         previous = Path.Combine(backupDirectory, $"logeci-avant-retour-sqlite-{stamp}.db");
-                        File.Move(databasePath, previous);
-                        foreach (var suffix in new[] { "-wal", "-shm" })
-                        {
-                            if (File.Exists(databasePath + suffix)) File.Delete(databasePath + suffix);
-                        }
+                        await OfflineDatabaseTool.CopyAsync(databasePath, previous);
                     }
-                    try
-                    {
-                        File.Move(exported, databasePath);
-                    }
-                    catch
-                    {
-                        if (previous is not null && !File.Exists(databasePath)) File.Move(previous, databasePath);
-                        throw;
-                    }
+                    SqliteLocalCopy.OverwriteWith(databasePath, exported);
                     engineStore.UseSqlite();
                     engine.UseSqlite();
                 }
